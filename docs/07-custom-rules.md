@@ -70,7 +70,7 @@ OPNsense gère nativement ET Open et Abuse.ch via **Services → Intrusion Detec
 | Source | Méthode | Contenu | Règles |
 |---|---|---|---|
 | ET Open + Abuse.ch | UI OPNsense | Référence absolue | ~30 000 |
-| suricata-update | CLI | APT, lateral movement, threat hunting | ~1701 |
+| suricata-update | CLI | Lateral movement, threat hunting, JA3 | ~1330 |
 | NF Scanners | Script custom | Scanners connus (Shodan, Censys…) en `drop` | 222 |
 | NF Local | Script custom | Threat hunting, C2, malware | 727 |
 | NF Suricata | Script custom | JA3 fingerprints botnets/RAT | 6 |
@@ -85,7 +85,6 @@ OPNsense gère nativement ET Open et Abuse.ch via **Services → Intrusion Detec
 
 ```bash
 suricata-update update-sources
-suricata-update enable-source ptrules/open      # PT Security : APT Windows/AD
 suricata-update enable-source stamus/lateral    # Lateral movement SMB/DCERPC
 suricata-update enable-source tgreen/hunting    # Threat hunting général
 suricata-update enable-source etnetera/aggressive
@@ -94,6 +93,8 @@ suricata-update disable-source et/open          # Déjà géré par OPNsense UI
 ```
 
 > ⚠️ `abuse.ch/feodotracker` désactivé : déjà présent dans OPNsense (`abuse.ch.feodotracker.rules`).
+
+> ⚠️ **`ptrules/open` (Positive Technologies) abandonnée le 1er décembre 2026.** Depuis début novembre 2026, le serveur `rules.ptsecurity.com` présente un certificat émis par le **Russian Trusted Root CA**, l'autorité racine de l'État russe, absente des magasins de certificats habituels : le téléchargement échoue (`CERTIFICATE_VERIFY_FAILED`) et suricata-update se rabat silencieusement sur la dernière copie en cache, qui ne sera plus jamais mise à jour. Ajouter cette autorité aux certificats de confiance du pare-feu n'est pas une option raisonnable. Positive Technologies figure par ailleurs sur la liste des sanctions du Trésor américain depuis avril 2021. La source a été désactivée (`suricata-update disable-source ptrules/open`), ce qui retire 433 règles. Les mouvements latéraux Windows restent couverts par `stamus/lateral`, et l'activité Active Directory par les règles de corrélation du chapitre 11.
 
 ### Conflit avec OPNsense : architecture
 
@@ -109,9 +110,11 @@ include:
 
 **Solution :** sortir suricata-update directement dans `opnsense.rules/` et ajouter `suricata.rules` à `installed_rules.yaml`.
 
-### disable.conf : exclure les règles DNP3
+### disable.conf : exclure les règles DNP3 et les doublons
 
 OPNsense désactive le protocole DNP3 (SCADA) : les distribution rules correspondantes font planter le chargement.
+
+Le même fichier exclut les règles que suricata-update apporte en double. Les règles Feodo Tracker sont déjà chargées par OPNsense depuis `abuse.ch.feodotracker.rules`, et la source `etnetera/aggressive` embarque une copie de deux règles NF CobaltStrike (SID 5000001 et 5000002) déjà présentes dans `NF-local.rules`. Une règle chargée deux fois est refusée (`Duplicate signature`) : le Suricata en service l'ignore, mais le mode test `suricata -T` échoue (« Loading signatures failed »).
 
 ```bash
 mkdir -p /var/lib/suricata/update
@@ -121,7 +124,20 @@ nano /var/lib/suricata/update/disable.conf
 Contenu :
 ```
 re:SURICATA DNP3
+# Doublons : déjà chargées depuis abuse.ch.feodotracker.rules (OPNsense)
+re:Feodo Tracker
+# Doublons : copies NF CobaltStrike apportées par etnetera/aggressive, déjà dans NF-local.rules
+5000001
+5000002
 ```
+
+Pour vérifier qu'aucun doublon ne reste actif dans le fichier fusionné :
+
+```sh
+grep -cE '^alert.*sid:(900513699|5000001|5000002);' /usr/local/etc/suricata/opnsense.rules/suricata.rules
+```
+
+Le résultat doit être `0`.
 
 ### Déploiement
 
@@ -135,7 +151,9 @@ echo " - suricata.rules" >> /usr/local/etc/suricata/installed_rules.yaml
 kill -USR2 `pgrep -x suricata | head -1`
 ```
 
-> ⚠️ `--no-test` obligatoire : en Suricata 8.x, la redéfinition de `rule-files` par `installed_rules.yaml` génère un exit code 1 en mode `-T` même si les règles sont valides. Le service fonctionne normalement.
+> ℹ️ **Correction (décembre 2026) :** une version précédente de ce chapitre attribuait l'échec du mode `-T` à la redéfinition de `rule-files` par `installed_rules.yaml`. Cette redéfinition ne produit qu'un message d'information. L'échec venait des règles en double (voir `disable.conf` ci-dessus) : une fois les doublons exclus, `suricata -T` réussit. `--no-test` reste conseillé dans le script hebdomadaire, car le test complet charge un second moteur de 175 000 règles pendant plusieurs minutes, lourd pour un pare-feu qui dispose de peu de mémoire.
+
+> ℹ️ Sur OPNsense, le résultat de `suricata -T` ne s'affiche pas à l'écran : il est écrit dans le journal du jour (`/var/log/suricata/latest.log`), où il faut chercher « Configuration provided was successfully loaded » ou « Loading signatures failed ».
 
 ### Script de mise à jour
 
@@ -145,6 +163,8 @@ nano /usr/local/bin/update-suricata-rules.sh
 
 ```sh
 #!/bin/sh
+# Mise à jour hebdomadaire des règles suricata-update (cron : lundi 03:00)
+/usr/local/bin/suricata-update update-sources
 /usr/local/bin/suricata-update \
   --disable-conf /var/lib/suricata/update/disable.conf \
   -o /usr/local/etc/suricata/opnsense.rules \
@@ -409,7 +429,13 @@ threshold gen_id 1, sig_id 2610850, type threshold, track by_src, count 1, secon
 
 # Faux positif : OPNsense External IP lookup (ipify.org)
 suppress gen_id 1, sig_id 2047703, track by_src, ip 192.168.1.203
+
+# Faux positif : NF AsyncRAT 5021607 sur Microsoft Teams (plages officielles M365, ID 11 et 12), 2026-12-01
+suppress gen_id 1, sig_id 5021607, track by_either, ip 52.112.0.0/14
+suppress gen_id 1, sig_id 5021607, track by_either, ip 52.122.0.0/15
 ```
+
+> ℹ️ La règle NF 5021607 (« AsyncRAT - Server Running on internal network ») se déclenchait sur les connexions de Microsoft Teams : le certificat présenté était bien celui de `teams.microsoft.com`, émis par Microsoft, et la destination appartient à `52.122.0.0/15`, plage officielle de Teams. Derrière le NAT, la même connexion apparaissait deux fois (depuis le poste en LAN et depuis l'adresse NAT). `track by_either` couvre les deux sens du flux. La règle reste active vers toute autre destination.
 
 > ⚠️ **`suppress` ne fonctionne PAS sur les règles `drop`** : testé avec SID 7000005 (NGROK JA3). Le suppress empêche l'`alert` mais le `drop` continue de fire. Pour les règles `drop`, modifier la source de la règle directement (voir section NF-Suricata ci-dessous).
 
