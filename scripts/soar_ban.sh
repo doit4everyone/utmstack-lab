@@ -31,6 +31,22 @@ case "$IP" in
 esac
 
 # -------------------------------------------------------
+# 0a. Origine = adresse NAT du pare-feu (côté WAN)
+# -------------------------------------------------------
+# Une alerte Suricata levée sur la réponse d'un flux entrant
+# (direction to_client) porte l'adresse WAN du pare-feu comme source :
+# un scan entrant vers le port 80 devenait ainsi une fausse
+# « connexion sortante » (constaté les 29 et 30 novembre 2026).
+# Une vraie connexion sortante d'un poste est vue aussi côté LAN,
+# avec la véritable adresse interne : elle reste traitée en 0b.
+WAN_NAT_IP="192.168.1.203"
+if [ "$ORIGIN" = "$WAN_NAT_IP" ]; then
+    echo "$(date) SKIP: origin $ORIGIN is the firewall NAT address (reply to an inbound flow), $IP ignored" >> "$LOG"
+    echo "OK: $IP (origin is the firewall NAT address, ignored)"
+    exit 0
+fi
+
+# -------------------------------------------------------
 # 0b. Connexion sortante : un poste interne vers une IP signalée
 # -------------------------------------------------------
 # Pas de ban automatique (risque de faux positif des listes de
