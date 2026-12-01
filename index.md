@@ -101,7 +101,7 @@ Clé SSH SYSTEM, script soar_ban.sh OPNsense, déduplication, compatibilité Mic
 
 [→ suricata-update & NF Rules networkforensic.dk](https://doit4everyone.github.io/utmstack-lab/docs/07-custom-rules.html)
 
-suricata-update (ptrules, stamus/lateral, tgreen/hunting), règles NF Scanners en drop IPS, CINS Active Threat Intelligence, règle custom bloquant une exploitation DVR/IoT active (signature `r00ts3c-owned-you`), découverte et correction de la réinitialisation nocturne native d'OPNsense sur les règles custom.
+suricata-update (stamus/lateral, tgreen/hunting, abuse.ch JA3), règles NF Scanners en drop IPS, CINS Active Threat Intelligence, règle custom bloquant une exploitation DVR/IoT active (signature `r00ts3c-owned-you`), découverte et correction de la réinitialisation nocturne native d'OPNsense sur les règles custom.
 
 ### 🔐 Audit NTLM & Migration Kerberos
 

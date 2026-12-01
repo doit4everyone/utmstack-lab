@@ -1,6 +1,6 @@
 ---
 title: "Règles Suricata avancées : suricata-update & NF Rules | DoIt4Everyone"
-description: "Ajout de règles Suricata avancées sur OPNsense 26.1 : suricata-update (ptrules, stamus/lateral, tgreen/hunting), NF Rules networkforensic.dk, mode IPS drop, Spamhaus, CINS, règle custom DVR exploit, persistance."
+description: "Ajout de règles Suricata avancées sur OPNsense 26.1 : suricata-update (stamus/lateral, tgreen/hunting, abuse.ch JA3), NF Rules networkforensic.dk, mode IPS drop, Spamhaus, CINS, règle custom DVR exploit, persistance."
 lang: fr
 ---
 <style>
