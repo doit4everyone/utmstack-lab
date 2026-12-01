@@ -1,0 +1,24 @@
+name: Suricata Network Anomaly Detected
+dataTypes:
+  - suricata
+impact:
+  confidentiality: 1
+  integrity: 1
+  availability: 2
+category: Network
+technique: T1046 - Network Service Discovery
+adversary: origin
+references:
+  - https://suricata.readthedocs.io/en/latest/
+description: 'Événement « anomaly » de Suricata (anomalie de protocole ou de flux) venant d''une adresse externe : reconnaissance ou scan probable. Déclencheur du flow SOAR 5001, qui bannit automatiquement l''adresse via CrowdSec (soar_ban.sh). Next Steps: 1. Vérifier que le bannissement a eu lieu (cscli decisions list sur OPNsense). 2. Identifier le type d''anomalie (event.anomaly.event) et le service visé. 3. Si l''adresse appartient à un service légitime, retirer le bannissement et l''exclure de cette règle. Note technique : règle utilisateur du lab (identifiant 1000000). Depuis UTMStack v11.3.2, une règle qui produit plus de 50 alertes non regroupées depuis une même source de données est désactivée automatiquement : tous les événements Suricata venant d''OPNsense, ce seuil était atteint. Le regroupement par adresse d''attaquant (deduplicateBy: adversary.ip) produit une seule alerte par adresse, et donc un seul bannissement.'
+where: |-
+  exists("event.eventType") &&
+  contains("event.eventType", "anomaly") &&
+  exists("origin.ip") &&
+  !startsWith("origin.ip", "10.") &&
+  !startsWith("origin.ip", "192.168.") &&
+  !startsWith("origin.ip", "172.")
+afterEvents: []
+groupBy: []
+deduplicateBy:
+  - adversary.ip
