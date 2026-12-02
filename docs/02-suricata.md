@@ -30,7 +30,7 @@ lang: fr
 ## Architecture
 
 ```
-OPNsense (WAN only)
+OPNsense : Suricata en mode IPS sur WAN et LAN
     ↓ /var/log/suricata/eve.json
 syslog-ng source file() native (C, asynchrone)
     ↓ format syslog BSD : <174>MMM DD HH:MM:SS host suricata[1]: {JSON}
@@ -122,6 +122,37 @@ tcpdump -eni vmx0 -c 5 'not ip and not ip6 and not arp'
 ```
 
 Suricata doit tourner avec `--netmap`, et `tcpdump` ne doit rien capturer en une minute (interrompre par Ctrl+C). Côté WAN, des trames non IP légitimes peuvent apparaître : HomePlug AV (ethertype `0x88e1`, adaptateurs CPL) et LLDP.
+
+---
+
+## Interfaces inspectées : WAN et LAN
+
+Depuis le 12 novembre 2026, Suricata inspecte aussi l'interface LAN, en plus du WAN : Services → Intrusion Detection → Administration → **Interfaces** : `LAN, WAN`. Laissez « Promiscuous mode » décoché : OPNsense est un routeur, tout le trafic qu'il transmet lui est adressé, et le mode promiscuous ajouterait le trafic entre les autres machines, que le réseau virtuel VMware diffuse comme un concentrateur.
+
+### Ce que le LAN apporte
+
+- **Les connexions sortantes avant la traduction d'adresses (NAT)** : sur le WAN, toutes les connexions sortantes portent l'adresse du pare-feu (192.168.1.203) ; sur le LAN, Suricata voit l'adresse réelle du poste.
+- **Le trafic interne qui traverse le pare-feu.** Sur la première heure, 188 événements sur le LAN contre 71 sur le WAN (79 `tls`, 108 `anomaly`, 2 alertes).
+
+### Limites
+
+- **Un seul sens du trafic entre machines du même réseau.** Le trafic entre les postes et le DC ne passe pas par le pare-feu : Suricata n'en voit qu'une partie. Conséquence typique : environ 2 700 anomalies par jour « SURICATA Applayer Detect protocol only one direction » (2260002) pour le LDAP du DC. L'origine est une adresse privée, donc sans risque de bannissement par le SOAR. Pour ce trafic, les journaux Windows restent la source de référence.
+- **Des actions d'administration légitimes déclenchent des alertes.** Exemple : un poste d'administration qui lit un script `.ps1` dans le partage `NETLOGON` du DC (sid 2027204 et 2025705, signalés comme « Lateral Movement Indicators »).
+
+### Suppressions ciblées
+
+Ne désactivez pas ces signatures globalement : supprimez-les pour les seules machines concernées, dans `/usr/local/etc/suricata/threshold.config` :
+
+```
+suppress gen_id 1, sig_id 2027204, track by_src, ip 10.100.1.153
+suppress gen_id 1, sig_id 2025705, track by_src, ip 10.100.1.153
+suppress gen_id 1, sig_id 2027202, track by_src, ip 10.100.1.16
+suppress gen_id 1, sig_id 2025701, track by_src, ip 10.100.1.16
+```
+
+(10.100.1.153 : poste d'administration ; 10.100.1.16 : gest-srv.) Gardez une copie de référence dans `/conf/threshold.config`, restaurée au démarrage par le hook `98-soar-ban` (voir le chapitre 05), et redémarrez Suricata après chaque modification : `kill -USR2` ne recharge pas les suppressions.
+
+Les jeux de règles App-detect d'OPNsense `OPN_Media_Streaming` et `OPN_Social_Media` produisent aussi des alertes sur de simples requêtes DNS (YouTube, Reddit, LinkedIn) : désactivez-les dans l'onglet **Download** s'ils ne vous servent pas.
 
 ---
 
@@ -303,7 +334,7 @@ Dans UTMStack → **Log Explorer** → filtre `dataType: suricata` : l'événeme
 
 ## Points de vigilance
 
-- **Suricata WAN uniquement** : activer l'IDS sur l'interface LAN génère du bruit sur du trafic interne légitime (WinRM, Kerberos, etc.)
+- **Inspection du LAN** : utile pour voir les postes avant le NAT, mais partielle pour le trafic interne et source de bruit (WinRM, Kerberos, LDAP, partages du DC) : prévoir des suppressions ciblées (voir « Interfaces inspectées : WAN et LAN »)
 - **Source unique** : syslog-ng interdit deux sources lisant le même fichier. Si ntopng utilise déjà `eve.json`, réutilisez `s_suricata_eve` dans le `log {}` plutôt que d'en créer une nouvelle
 - **`suricata-native.conf`** survit aux reboots et aux mises à jour OPNsense
 - **Port 7014 TCP** doit rester ouvert sur gest-srv pour le pipeline CrowdSec (voir `03-crowdsec.md`)
