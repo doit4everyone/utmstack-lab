@@ -346,7 +346,7 @@ Dans UTMStack → **Log Explorer** → filtre `dataType: suricata` : l'événeme
 
 ---
 
-> ℹ️ *Testé sur OPNsense 26.1, UTMStack v11.2.8, agent Windows v11.1.4, syslog-ng 4.x. Section VMXNET3 : OPNsense 26.7.9, VMware Workstation, décembre 2026.*
+> ℹ️ *Testé sur OPNsense 26.1, UTMStack v11.2.8, agent Windows v11.1.4, syslog-ng 4.x. Section VMXNET3 : OPNsense 26.7.9 et 26.7.10p1, VMware Workstation, décembre 2026.*
 
 ---
 

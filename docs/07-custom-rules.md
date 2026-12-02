@@ -147,9 +147,18 @@ suricata-update \
   -o /usr/local/etc/suricata/opnsense.rules \
   --no-test
 
+cp /usr/local/etc/suricata/opnsense.rules/suricata.rules /usr/local/etc/suricata/rules/suricata.rules
 echo " - suricata.rules" >> /usr/local/etc/suricata/installed_rules.yaml
 kill -USR2 `pgrep -x suricata | head -1`
 ```
+
+> ⚠️ **Copie dans `rules/` indispensable (décembre 2026) :** à chaque installation de règles (démarrage, « Apply » dans l'interface, mise à jour), OPNsense recopie tous les fichiers de son dossier source `/usr/local/etc/suricata/rules/` vers `opnsense.rules/`. Dans ce lab, une ancienne copie non filtrée de `suricata.rules` (juin 2026) s'y trouvait : elle écrasait le résultat de suricata-update à chaque démarrage et annulait `disable.conf` (règles exclues revenues, erreurs DNP3, 412 règles obsolètes rechargées). Copier le résultat filtré dans `rules/` garantit qu'OPNsense recopie la bonne version. Pour vérifier après un redémarrage ou un Apply, une règle exclue doit rester commentée dans les deux fichiers :
+>
+> ```sh
+> grep 'sid:2270000;' /usr/local/etc/suricata/rules/suricata.rules /usr/local/etc/suricata/opnsense.rules/suricata.rules | cut -c1-80
+> ```
+>
+> (2270000 est la première règle DNP3 ; le résultat doit commencer par `# alert` dans les deux fichiers.)
 
 > ℹ️ **Correction (décembre 2026) :** une version précédente de ce chapitre attribuait l'échec du mode `-T` à la redéfinition de `rule-files` par `installed_rules.yaml`. Cette redéfinition ne produit qu'un message d'information. L'échec venait des règles en double (voir `disable.conf` ci-dessus) : une fois les doublons exclus, `suricata -T` réussit. `--no-test` reste conseillé dans le script hebdomadaire, car le test complet charge un second moteur de 175 000 règles pendant plusieurs minutes, lourd pour un pare-feu qui dispose de peu de mémoire.
 
@@ -169,6 +178,8 @@ nano /usr/local/bin/update-suricata-rules.sh
   --disable-conf /var/lib/suricata/update/disable.conf \
   -o /usr/local/etc/suricata/opnsense.rules \
   --no-test
+# Copie dans le dossier source d'OPNsense, recopié vers opnsense.rules/ à chaque installation
+cp /usr/local/etc/suricata/opnsense.rules/suricata.rules /usr/local/etc/suricata/rules/suricata.rules
 
 grep -q "suricata\.rules" /usr/local/etc/suricata/installed_rules.yaml || \
   echo " - suricata.rules" >> /usr/local/etc/suricata/installed_rules.yaml
