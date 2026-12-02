@@ -50,7 +50,7 @@ Toutes les procédures sont testées et validées en conditions réelles sous VM
 | Guide | Description |
 | --- | --- |
 | [01 : Installation & Architecture](https://doit4everyone.github.io/utmstack-lab/docs/01-installation.html) | Installation VMware, bug DHCP critique, optimisations lab |
-| [02 : Intégration Suricata](https://doit4everyone.github.io/utmstack-lab/docs/02-suricata.html) | Pipeline OPNsense → UTMStack port 7019, syslog-ng |
+| [02 : Intégration Suricata](https://doit4everyone.github.io/utmstack-lab/docs/02-suricata.html) | Pipeline OPNsense → UTMStack port 7019, syslog-ng, cartes VMXNET3 pour le mode IPS |
 | [03 : Intégration CrowdSec](https://doit4everyone.github.io/utmstack-lab/docs/03-crowdsec.html) | Décisions CrowdSec → UTMStack, whitelist Azure/Cloudflare + réseaux internes |
 | [04 : Dashboards](https://doit4everyone.github.io/utmstack-lab/docs/04-dashboards.html) | Visualisations Suricata & CrowdSec dans UTMStack |
 | [05 : SOAR & Automatisation](https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html) | Réponse automatique aux incidents via playbooks UTMStack ⚠️ *v0.1* |

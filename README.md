@@ -23,7 +23,7 @@
 | Guide | Description |
 |-------|-------------|
 | [01 : Installation et architecture](docs/01-installation.md) | Installation VMware, bug DHCP critique, optimisations lab |
-| [02 : Intégration Suricata](docs/02-suricata.md) | Pipeline OPNsense → UTMStack port 7019, syslog-ng |
+| [02 : Intégration Suricata](docs/02-suricata.md) | Pipeline OPNsense → UTMStack port 7019, syslog-ng, cartes VMXNET3 pour le mode IPS |
 | [03 : Intégration CrowdSec](docs/03-crowdsec.md) | Décisions CrowdSec → UTMStack, whitelist Azure/Cloudflare + réseaux internes |
 | [04 : Dashboards](docs/04-dashboards.md) | Visualisations Suricata & CrowdSec dans UTMStack |
 | [05 : SOAR et automatisation](docs/05-soar.md) | Réponse automatique aux incidents via playbooks UTMStack |

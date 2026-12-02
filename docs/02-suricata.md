@@ -46,6 +46,85 @@ origin.ip / event.alert.signature / origin.geolocation.* / ...
 
 ---
 
+## Prérequis : cartes VMXNET3 pour Suricata en mode IPS
+
+En mode IPS (« Capture mode : Netmap (IPS) »), Suricata se place dans le trafic des cartes réseau par netmap. Sous VMware, les cartes e1000 (pilote `em`) posent alors un problème dès que la VM OPNsense dépasse 3 Go de mémoire. Utilisez des cartes **VMXNET3** (pilote `vmx`).
+
+### Symptômes
+
+Constatés le 2 décembre 2026, après le passage de la VM OPNsense de 3 à 4 Go :
+
+- pertes de paquets intermittentes, par rafales, vers le pare-feu (`ping -t 10.100.1.254`) comme à travers lui (`ping -t 1.1.1.1`), avec des réponses isolées au-delà de 1 seconde ;
+- trames non IP déformées sur les cartes, avec des en-têtes Ethernet fabriqués (par exemple `00:0a:00:00:00:00 > f0:00:02:00:00:00`, ethertype `0x3a00`) :
+  ```bash
+  tcpdump -eni em0 -c 5 'not ip and not ip6 and not arp'
+  ```
+- flot d'alertes de décodage Suricata : 2200003 « SURICATA IPv4 truncated packet » et 2200121 « SURICATA Ethertype unknown », plus de 600 000 par heure ;
+- tout disparaît dès que Suricata est arrêté (`configctl ids stop`).
+
+### Cause
+
+La combinaison cartes e1000, netmap en mode IPS et plus de 3 Go de mémoire. Le même système est stable à 3 Go avec des cartes e1000, et à 4 Go avec des cartes VMXNET3. Explication probable : au-delà de 3 Go, VMware place une partie de la mémoire au-dessus de l'adresse physique 4 Go (`sysctl hw.physmem` passe de 3 167 797 248 à 4 241 539 072), et les tampons netmap qui y tombent sont mal gérés par la carte e1000 émulée ou son pilote. Les trames déformées sont les paquets perdus : Suricata les réinjecte avec un en-tête abîmé, et le destinataire les jette.
+
+> ⚠️ **Piège de diagnostic :** l'augmentation de mémoire avait été faite le même jour qu'une mise à jour d'OPNsense (26.7.10, qui remplace Hyperscan par Vectorscan). Revenir à la version précédente, changer de moteur de motifs, réduire les tampons netmap ou désinstaller Zenarmor n'ont rien changé. Seule la mémoire ramenée à 3 Go, puis le passage en VMXNET3, ont fait disparaître le problème. Après un changement de matériel virtuel, testez-le seul avant toute mise à jour.
+
+### Passage en VMXNET3
+
+1. Sauvegardez la configuration (System → Configuration → Backups), éteignez OPNsense, fermez l'onglet de la VM dans VMware Workstation et prenez un snapshot.
+2. Dans le fichier `.vmx`, notez les adresses MAC (`ethernet0.generatedAddress`, `ethernet1.generatedAddress`) et l'interface qu'elles portent (LAN ou WAN), puis remplacez :
+   ```
+   ethernet0.virtualDev = "e1000"
+   ethernet1.virtualDev = "e1000"
+   ```
+   par :
+   ```
+   ethernet0.virtualDev = "vmxnet3"
+   ethernet1.virtualDev = "vmxnet3"
+   ```
+   Les adresses MAC sont conservées.
+3. Au démarrage, OPNsense ne trouve plus `em0` et `em1`. À la console, option **1) Assign interfaces** : pas de VLAN, puis attribuez WAN et LAN aux cartes `vmx` d'après leur adresse MAC.
+4. Vérifiez :
+   ```bash
+   ifconfig -l
+   ifconfig vmx0 | grep -E 'ether|inet '
+   ifconfig vmx1 | grep -E 'ether|inet '
+   pgrep -lf suricata
+   ```
+   Les réglages qui désignent les interfaces par leur nom logique (Suricata, règles de pare-feu, VPN) suivent automatiquement. Contrôlez les outils qui peuvent citer le nom du pilote, comme l'interface écoutée par ntopng.
+
+Dans ce lab : LAN `em0` → `vmx0`, WAN `em1` → `vmx1`.
+
+### Une seule file par carte
+
+Une carte VMXNET3 crée une file de réception et d'émission par processeur virtuel (2 dans ce lab), et Suricata analyse chaque file dans un fil séparé. Les connexions ouvertes par le pare-feu lui-même (syslog vers UTMStack, HTTPS vers Internet) produisent alors des alertes 2210059 « SURICATA STREAM pkt seen on wrong thread », environ deux par minute : les paquets émis par OPNsense entrent par l'anneau système, les réponses par l'une des files de la carte.
+
+Revenez à une file par carte, comme avec l'e1000. System → Settings → **Tunables** :
+
+| Tunable | Valeur |
+|---|---|
+| `dev.vmx.0.iflib.override_nrxqs` | `1` |
+| `dev.vmx.0.iflib.override_ntxqs` | `1` |
+| `dev.vmx.1.iflib.override_nrxqs` | `1` |
+| `dev.vmx.1.iflib.override_ntxqs` | `1` |
+
+Ces valeurs sont lues au démarrage du pilote : redémarrez OPNsense, puis vérifiez :
+
+```bash
+dmesg | grep -iE 'vmx[01].*queue'
+# Attendu : vmx0: Using 1 RX queues 1 TX queues (et de même pour vmx1)
+```
+
+### Contrôle après chaque mise à jour d'OPNsense
+
+```bash
+pgrep -lf suricata
+tcpdump -eni vmx0 -c 5 'not ip and not ip6 and not arp'
+```
+
+Suricata doit tourner avec `--netmap`, et `tcpdump` ne doit rien capturer en une minute (interrompre par Ctrl+C). Côté WAN, des trames non IP légitimes peuvent apparaître : HomePlug AV (ethertype `0x88e1`, adaptateurs CPL) et LLDP.
+
+---
+
 ## Étape 1 : Activer l'intégration Suricata dans UTMStack
 
 Dans UTMStack → **Data Sources** → sélectionner l'agent **gest-srv** → activer l'intégration **Suricata**.
@@ -177,7 +256,7 @@ Des événements `http`, `dns`, `flow` doivent défiler en continu.
 **Test d'injection manuelle :**
 
 ```bash
-echo '{"timestamp":"2026-05-28T11:00:00.000000+0200","flow_id":111111111,"in_iface":"em1","event_type":"alert","src_ip":"1.2.3.4","src_port":12345,"dest_ip":"192.168.1.203","dest_port":80,"proto":"TCP","alert":{"action":"blocked","gid":1,"signature_id":2029022,"rev":3,"signature":"ET SCAN Test Injection","category":"Attempted Administrator Privilege Gain","severity":1},"direction":"to_server"}' >> /var/log/suricata/eve.json
+echo '{"timestamp":"2026-05-28T11:00:00.000000+0200","flow_id":111111111,"in_iface":"vmx1","event_type":"alert","src_ip":"1.2.3.4","src_port":12345,"dest_ip":"192.168.1.203","dest_port":80,"proto":"TCP","alert":{"action":"blocked","gid":1,"signature_id":2029022,"rev":3,"signature":"ET SCAN Test Injection","category":"Attempted Administrator Privilege Gain","severity":1},"direction":"to_server"}' >> /var/log/suricata/eve.json
 ```
 
 Dans UTMStack → **Log Explorer** → filtre `dataType: suricata` : l'événement doit apparaître avec tous les champs parsés :
@@ -232,7 +311,7 @@ Dans UTMStack → **Log Explorer** → filtre `dataType: suricata` : l'événeme
 
 ---
 
-> ℹ️ *Testé sur OPNsense 26.1, UTMStack v11.2.8, agent Windows v11.1.4, syslog-ng 4.x*
+> ℹ️ *Testé sur OPNsense 26.1, UTMStack v11.2.8, agent Windows v11.1.4, syslog-ng 4.x. Section VMXNET3 : OPNsense 26.7.9, VMware Workstation, décembre 2026.*
 
 ---
 

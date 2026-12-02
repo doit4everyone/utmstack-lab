@@ -31,7 +31,7 @@ lang: fr
 
 ## ⚠️ Prérequis critique : HOME_NET doit inclure le réseau WAN
 
-Par défaut, OPNsense configure `HOME_NET` avec uniquement le réseau LAN. Si Suricata monitore l'interface WAN (em1), **toutes les règles `-> $HOME_NET` sont aveugles** sur le trafic WAN : les scanners, les attaques et les sondes ne sont jamais détectés.
+Par défaut, OPNsense configure `HOME_NET` avec uniquement le réseau LAN. Si Suricata surveille l'interface WAN (vmx1 dans ce lab, em1 avec des cartes e1000), **toutes les règles `-> $HOME_NET` sont aveugles** sur le trafic WAN : les scanners, les attaques et les sondes ne sont jamais détectés.
 
 **Symptôme :** les règles NF-Scanners (Shodan, Censys, BinaryEdge) ne déclenchent aucune alerte malgré un trafic de scan visible dans les logs.
 
