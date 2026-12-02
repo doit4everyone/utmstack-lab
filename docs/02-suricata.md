@@ -144,13 +144,17 @@ Depuis le 12 novembre 2026, Suricata inspecte aussi l'interface LAN, en plus du 
 Ne désactivez pas ces signatures globalement : supprimez-les pour les seules machines concernées, dans `/usr/local/etc/suricata/threshold.config` :
 
 ```
+suppress gen_id 1, sig_id 2027204, track by_src, ip 10.100.1.16
+suppress gen_id 1, sig_id 2025705, track by_src, ip 10.100.1.16
+suppress gen_id 1, sig_id 2027204, track by_src, ip 10.100.1.2
+suppress gen_id 1, sig_id 2025705, track by_src, ip 10.100.1.2
 suppress gen_id 1, sig_id 2027204, track by_src, ip 10.100.1.153
 suppress gen_id 1, sig_id 2025705, track by_src, ip 10.100.1.153
 suppress gen_id 1, sig_id 2027202, track by_src, ip 10.100.1.16
 suppress gen_id 1, sig_id 2025701, track by_src, ip 10.100.1.16
 ```
 
-(10.100.1.153 : poste d'administration ; 10.100.1.16 : gest-srv.) Gardez une copie de référence dans `/conf/threshold.config`, restaurée au démarrage par le hook `98-soar-ban` (voir le chapitre 05), et redémarrez Suricata après chaque modification : `kill -USR2` ne recharge pas les suppressions.
+(10.100.1.153 : poste d'administration ; 10.100.1.16 : gest-srv.) Chaque ligne ne vaut que pour une adresse source : une lecture de script depuis toute autre machine continue de déclencher l'alerte. Gardez une copie de référence dans `/conf/threshold.config`, restaurée au démarrage par le hook `98-soar-ban` (voir le chapitre 05), et redémarrez Suricata après chaque modification : `kill -USR2` ne recharge pas les suppressions.
 
 Les jeux de règles App-detect d'OPNsense `OPN_Media_Streaming` et `OPN_Social_Media` produisent aussi des alertes sur de simples requêtes DNS (YouTube, Reddit, LinkedIn) : désactivez-les dans l'onglet **Download** s'ils ne vous servent pas.
 
