@@ -40,6 +40,7 @@ lang: fr
 - [Vérifier l'absence de double comptage](#vérifier-labsence-de-double-comptage)
 - [Tableau de bord « Scanners Internet »](#tableau-de-bord--scanners-internet-)
 - [Limites](#limites)
+- [Annexe : qui sont ces scanners ?](#annexe--qui-sont-ces-scanners-)
 
 ---
 
@@ -99,7 +100,7 @@ Le dernier argument, facultatif, ajoute des listes déjà couvertes par des règ
 | Organisation | Adresses | Couvertes | Manquantes |
 |---|---|---|---|
 | Tenable ASM | 6 339 | 0 % | 6 339 |
-| Strechoid | 7 474 | 24 % | 5 653 |
+| Stretchoid | 7 474 | 24 % | 5 653 |
 | Intruder | 5 448 | 0 % | 5 448 |
 | BitSight | 5 376 | 0 % | 5 376 |
 | Hunter (Qianxin) | 3 617 | 0 % | 3 617 |
@@ -161,7 +162,7 @@ Les scanners qui passent réellement, par volume :
 | VirusTotal | 49 | 223 | 61 |
 | FOFA | 4 | 174 | 2 |
 | Infrawatch | 69 | 162 | 49 |
-| Strechoid | 54 | 127 | 34 |
+| Stretchoid | 54 | 127 | 34 |
 
 > ℹ️ Une même adresse peut figurer dans deux listes (Intruder utilise par exemple des sondes Tenable) : les totaux sont des ordres de grandeur.
 
@@ -324,7 +325,7 @@ Ces deux règles sont fixes : la page Censys est à revérifier de temps en temp
 | Organisation | Décision | Raison |
 |---|---|---|
 | Tenable, Intruder, Mandiant | rien | jamais vus en 30 jours ; ils ne scannent en principe que les cibles de leurs clients |
-| VirusTotal, Strechoid | rien | adresses Google Cloud (VirusTotal) et Azure (Strechoid) partagées et réattribuées, très peu d'événements par adresse : le risque de bloquer un jour un service légitime dépasse le gain |
+| VirusTotal, Stretchoid | rien | adresses Google Cloud (VirusTotal) et Azure (Stretchoid) partagées et réattribuées, très peu d'événements par adresse : le risque de bloquer un jour un service légitime dépasse le gain |
 | Infrawatch | rien pour l'instant | plages dédiées, mais 162 événements répartis sur 69 adresses en 30 jours : gain trop faible |
 | BitSight, FOFA | rien pour l'instant | intérêt modéré, à reconsidérer si leur volume augmente |
 | securityresearch.net | rien | une seule adresse, à surveiller |
@@ -395,6 +396,84 @@ Toutes les visualisations « Scanners - » filtrent aussi sur `event.eventType` 
 - **Les listes changent.** Les règles régénérées (Modat, BinaryEdge) suivent les listes officielles ; les règles fixes (Group-IB, Censys) et les règles NF vieillissent. La mesure de ce chapitre est à refaire périodiquement, par exemple chaque trimestre, avec les mêmes scripts.
 - **La liste OpenFilters est communautaire.** Elle sert à mesurer, pas à bloquer.
 - **Les adresses cloud sont réattribuées.** Une sonde BinaryEdge hébergée chez AWS peut appartenir à quelqu'un d'autre la semaine suivante. Le risque est limité par la régénération hebdomadaire et par le fait que la règle ne vise que le trafic entrant vers `$HOME_NET`.
+
+---
+
+## Annexe : qui sont ces scanners ?
+
+Techniquement, toutes ces organisations font la même chose : elles scannent l'ensemble des adresses IPv4 en continu, notent ce qui répond et constituent une base de données. Elles se distinguent par l'usage qu'elles en font et par leurs clients :
+
+- **Moteurs de recherche d'actifs exposés :** la base est consultable par abonnement, par des défenseurs comme par des attaquants (Shodan, Censys, Criminal IP, FOFA, Modat).
+- **Gestion de la surface d'attaque (ASM) :** l'entreprise cliente reçoit la liste de ce qu'elle expose sans le savoir (Palo Alto Networks Cortex Xpanse, Group-IB, Onyphe).
+- **Notation de sécurité et assurance cyber :** une note est attribuée à chaque organisation à partir de ce qui est visible de l'extérieur (BitSight, SecurityScorecard, Coalition).
+- **Recherche et intérêt général :** les résultats sont transmis gratuitement aux propriétaires des réseaux et aux CERT nationaux (Shadowserver).
+
+### Le cas qui concerne directement les PME : notation et assurance
+
+Une PME peut être notée sans le savoir. BitSight note plus de 200 000 organisations sur une échelle de 250 à 900, et sept des dix premiers assureurs cyber sont ses clients : ils s'en servent pour accepter ou refuser un dossier, fixer la prime et suivre les assurés. Moody's a investi 250 millions de dollars dans BitSight en 2021. L'assureur cyber Coalition a racheté BinaryEdge, une société zurichoise, en janvier 2020, pour alimenter sa souscription. SecurityScorecard, spécialiste du risque des fournisseurs, a racheté le scanner britannique Driftnet en mai 2026.
+
+Concrètement, un service mal configuré visible depuis Internet peut peser sur la prime d'assurance d'une PME, ou sur sa note quand un grand client évalue ses fournisseurs, sans que personne ne l'en ait informée.
+
+### Les scanners vus dans le lab
+
+Organisations de la liste OpenFilters ayant produit plus de 150 événements dans le lab sur 30 jours (mesure de novembre 2026, voir [Mesurer ce qui frappe réellement](#mesurer-ce-qui-frappe-réellement)), hors regroupement « universities » de la liste (748 événements, plusieurs établissements de recherche). Informations vérifiées le 3 décembre 2026 ; ces sociétés changent souvent de nom ou de propriétaire.
+
+| Organisation | Événements | Pays et origine | Activité | Désinscription |
+|---|---|---|---|---|
+| Modat | 7 771 | Pays-Bas (La Haye), fondée en 2024 | moteur de recherche d'actifs (Magnify) | aucune demande possible : publie ses adresses pour qu'on les bloque ([modat.io/opt-out](https://modat.io/opt-out)) |
+| BinaryEdge (Coalition) | 1 708 | Suisse (Zurich), rachetée en 2020 par l'assureur américain Coalition | données pour la souscription d'assurance cyber | e-mail à `support@binaryedge.io` avec les adresses à exclure ([Coalition](https://help.coalitioninc.com/hc/en-us/articles/48928737389979-What-the-BinaryEdge-scanner-does-and-why-Coalition-may-scan-your-internet-facing-systems)) |
+| Criminal IP (AI Spera) | 1 451 | Corée du Sud, fondée en 2017 | moteur de recherche et renseignement sur les menaces, ASM | aucune trouvée |
+| Stretchoid | 1 200 | opérateur non identifié | se présente comme une plateforme d'identification des services exposés | formulaire sur [stretchoid.com](https://stretchoid.com/) ; le SANS Internet Storm Center relève le manque de transparence de l'opérateur et invite à la prudence avant de lui confier ses adresses |
+| Shodan | 1 062 | États-Unis, lancé en 2009 par John Matherly | moteur de recherche d'actifs | aucune : seul le blocage est possible |
+| Nokia Deepfield (Genome) | 1 058 | Nokia | cartographie d'Internet pour la détection et l'atténuation des attaques DDoS | aucune demande formelle ; plages publiées pour les bloquer ou les autoriser ([nokia.com/genomecrawler](https://nokia.com/genomecrawler)) |
+| Driftnet (SecurityScorecard) | 883 | Royaume-Uni, rachetée en mai 2026 par SecurityScorecard | données pour la gestion du risque des fournisseurs | aucune trouvée |
+| Shadowserver | 839 | fondation à but non lucratif (États-Unis et Pays-Bas) | recherche d'intérêt général, rapports gratuits aux CERT | aucune désinscription du scan ; rapports gratuits sur son propre réseau par abonnement ([FAQ](https://shadowserver.org/faq/why-are-your-ips-scanning-my-network)) |
+| Infrawatch | 807 | Royaume-Uni, fondée en 2023 | renseignement sur l'infrastructure d'Internet (en bêta) | aucune trouvée ; respecterait `robots.txt` pour le web |
+| Root Evidence | 765 | États-Unis (Boise, Idaho), fondée en 2025 | gestion des vulnérabilités, risque exprimé en dollars | formulaire ([rootevidence.com/scanners](https://www.rootevidence.com/scanners)) |
+| ONYPHE | 679 | France, fondée en 2017 | ASM et renseignement sur les menaces | s'engage à traiter les demandes de suppression ; adresse de contact non publiée sur sa page de présentation |
+| Censys | 617 | États-Unis (Ann Arbor), issu du projet ZMap de l'université du Michigan (2015) | moteur de recherche d'actifs et ASM | e-mail avec preuve de propriété ; l'historique déjà collecté n'est pas effacé ; pas d'exclusion des adresses cloud ([documentation](https://docs.censys.com/docs/opt-out-of-data-collection)) |
+| VisionHeight | 582 | pays non indiqué | renseignement sur les menaces ; vend notamment des listes de blocage des scanners bruyants | aucune trouvée |
+| Group-IB | 565 | Singapour (siège depuis 2019), fondée à Moscou en 2003 ; activité russe cédée en 2023 (F.A.C.C.T.) | ASM, renseignement sur les menaces, réponse à incident | aucune trouvée |
+| Palo Alto Networks (Cortex Xpanse) | 548 | États-Unis (Santa Clara), Expanse rachetée en 2020 | ASM pour les clients de Palo Alto | aucune demande formelle ; plages publiées, contact `scaninfo@paloaltonetworks.com` pour signaler un abus ([documentation](https://cortex-docs.paloaltonetworks.com/cortex-xpanse/reference/scanning-activity)) |
+| BitSight (Internet Census Group) | 264 | États-Unis (Boston), fondée en 2011 | notation de sécurité, assurance cyber | e-mail à `optout@internet-census.org`, exclusion valable six mois, à renouveler ([internet-census.org](https://www.internet-census.org/)) |
+| securityresearch.net | 229 | non identifié | inconnue | aucune trouvée |
+| VirusTotal (Google) | 223 | Espagne (Málaga) d'origine, propriété de Google depuis 2012 | analyse de fichiers et d'URL ; scan quotidien de l'IPv4 depuis octobre 2026 | demande d'exclusion au support ([documentation](https://gtidocs.virustotal.com/docs/asm-opt-out)) |
+| NETSCOUT | 184 | États-Unis (Westford, Massachusetts) | repérage des systèmes utilisables pour des attaques DDoS | formulaire, avec vérification de propriété, à renouveler chaque année ([internet-albedo.net](https://internet-albedo.net/)) |
+| FOFA | 174 | Chine (Hunan HuaShun Xin'an Technology) | moteur de cartographie du cyberespace | aucune trouvée |
+| IPIP.NET | 164 | Chine (Pékin), fondée en 2015 | géolocalisation et renseignement sur les adresses IP | aucune trouvée |
+
+### Se désinscrire ou bloquer ?
+
+Les deux se complètent, mais aucun ne suffit seul :
+
+- **La désinscription** retire, en principe, les adresses de la base et des scans futurs. Elle dépend entièrement de la bonne volonté de l'opérateur : selon une étude publiée en 2025 dans IEEE Access, environ la moitié des scanners identifiables ne respectent pas les demandes de désinscription, et près de 70 % des scanners de recensement ne révèlent pas leur identité. Elle oblige aussi à communiquer la liste de ses adresses, ce qui demande de la prudence avec un opérateur non identifié.
+- **Le blocage**, comme dans ce chapitre, ne dépend que de vous, mais suppose des listes d'adresses à jour, et l'historique déjà collecté reste dans les bases.
+
+Pour une PME, l'ordre raisonnable est : réduire d'abord ce qui est exposé, puis bloquer les scanners connus, et demander la désinscription auprès de ceux qui la proposent et dont l'opérateur est clairement identifié (Censys, BitSight, NETSCOUT, BinaryEdge, VirusTotal).
+
+### Sources de l'annexe
+
+- Modat : [modat.io/opt-out](https://modat.io/opt-out), [The Hague Security Delta](https://securitydelta.nl/partners/overview-partners/modat)
+- BinaryEdge et Coalition : [Coalition, rachat de BinaryEdge](https://www.coalitioninc.com/announcements/coalition-acquires-security-threat-intelligence-provider-binaryedge), [Greater Zurich Area](https://www.greaterzuricharea.com/en/news/american-insurance-provider-acquires-binaryedge), [Coalition, le scanner BinaryEdge](https://help.coalitioninc.com/hc/en-us/articles/48928737389979-What-the-BinaryEdge-scanner-does-and-why-Coalition-may-scan-your-internet-facing-systems)
+- Criminal IP : [KoreaTechDesk, AI Spera](https://koreatechdesk.com/ai-spera-south-koreas-ai-cybersecurity-company-scaling-global-heights-with-criminal-ip)
+- Stretchoid : [stretchoid.com](https://stretchoid.com/), [SANS Internet Storm Center](https://isc.sans.edu/diary/30670)
+- Shodan : [Wikipédia](https://en.wikipedia.org/wiki/Shodan_(website)), [Comparitech](https://comparitech.com/blog/vpn-privacy/remove-device-shodan), [Creditsafe, Shodan LLC](https://www.creditsafe.com/business-index/en-gb/company/shodan-llc-us70062506)
+- Nokia Deepfield : [nokia.com/genomecrawler](https://nokia.com/genomecrawler)
+- Driftnet et SecurityScorecard : [SiliconANGLE](https://siliconangle.com/2026/05/14/securityscorecard-acquires-internet-scanning-startup-driftnet-bolster-third-party-risk-platform/), [SecurityScorecard](https://securityscorecard.com/company/press/securityscorecard-acquires-driftnet/)
+- Shadowserver : [FAQ](https://shadowserver.org/faq/why-are-your-ips-scanning-my-network), [statut d'organisation à but non lucratif](https://www.shadowserver.org/hp-rewrite/2b547fe325128a22940dcd30a9f7f829)
+- Infrawatch : [CyberSecTools](https://cybersectools.com/companies/infrawatch.md), [Known Agents](https://knownagents.com/agents/infrawatch)
+- Root Evidence : [SecurityWeek](https://www.securityweek.com/root-evidence-launches-with-12-5-million-in-seed-funding/), [rootevidence.com/scanners](https://www.rootevidence.com/scanners)
+- ONYPHE : [onyphe.io/about](https://www.onyphe.io/about)
+- Censys : [université du Michigan](https://news.engin.umich.edu/2018/01/internet-scanning-u-m-startup-offers-new-approach-to-cybersecurity/), [désinscription](https://docs.censys.com/docs/opt-out-of-data-collection)
+- VisionHeight : [AWS Marketplace](https://aws.amazon.com/marketplace/pp/prodview-a5o6iofk7yfpy)
+- Group-IB : [Wikipédia](https://en.wikipedia.org/wiki/Group-IB), [siège de Singapour](https://www.group-ib.com/media-center/press-releases/gib-singapore-hq/)
+- Palo Alto Networks : [rachat d'Expanse](https://www.paloaltonetworks.com/company/press/2020/palo-alto-networks-completes-acquisition-of-expanse), [activité de scan](https://cortex-docs.paloaltonetworks.com/cortex-xpanse/reference/scanning-activity)
+- BitSight : [Wikipédia](https://en.wikipedia.org/wiki/BitSight), [Internet Census Group](https://www.internet-census.org/)
+- VirusTotal : [Wikipédia](https://en.wikipedia.org/wiki/VirusTotal), [Cyber Security News, scan quotidien](https://cybersecuritynews.com/virustotal-adds-daily-internet-scanning/), [désinscription](https://gtidocs.virustotal.com/docs/asm-opt-out)
+- NETSCOUT : [internet-albedo.net](https://internet-albedo.net/), [Wikipédia](https://en.wikipedia.org/wiki/NetScout_Systems)
+- FOFA : [en.fofa.info](https://en.fofa.info/about/en)
+- IPIP.NET : [Neudata](https://www.neudata.co/1/vendors/ipip-net)
+- Étude sur la désinscription : [IEEE Access, « Please Stop Knocking on My Door »](https://ieeeaccess.ieee.org/featured-article/please-stop-knocking-on-my-door-an-empirical-study-on-opt-out-of-internet-wide-scanning/)
 
 ---
 
