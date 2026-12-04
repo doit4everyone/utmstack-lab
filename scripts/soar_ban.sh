@@ -16,6 +16,16 @@ echo "$(date) START: IP=$IP COUNTRY=$COUNTRY ASN=$ASN TS=$EVENT_TIMESTAMP ORIGIN
 # Coordonnées UTMStack de l'adresse (carte CrowdSec) : vides si absentes ou non numériques
 echo "$LAT" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LAT=""
 echo "$LON" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LON=""
+# Coordonnées absentes (UTMStack v11.4 refuse de transmettre une longitude négative, contrôle #2836) :
+# recherche dans la base GeoLite2-City de CrowdSec, sur OPNsense
+GEO_DB="/var/db/crowdsec/data/GeoLite2-City.mmdb"
+if { [ -z "$LAT" ] || [ -z "$LON" ]; } && [ -x /usr/local/bin/mmdblookup ] && [ -r "$GEO_DB" ]; then
+    LAT=$(/usr/local/bin/mmdblookup --file "$GEO_DB" --ip "$IP" location latitude 2>/dev/null | awk '/<double>/{print $1}')
+    LON=$(/usr/local/bin/mmdblookup --file "$GEO_DB" --ip "$IP" location longitude 2>/dev/null | awk '/<double>/{print $1}')
+    echo "$LAT" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LAT=""
+    echo "$LON" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LON=""
+    echo "$(date) GEO: $IP -> lat=$LAT lon=$LON (GeoLite2-City local)" >> "$LOG"
+fi
 
 # -------------------------------------------------------
 # 0. Protection des adresses internes
