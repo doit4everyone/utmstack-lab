@@ -69,7 +69,10 @@ fi
 # 1. Détection de rejeu par l'horodatage de l'événement
 # -------------------------------------------------------
 # Les horodatages SOAR sont en UTC (suffixe Z) : TZ=UTC obligatoire
-if [ -n "$EVENT_TIMESTAMP" ] && [ "$EVENT_TIMESTAMP" != "null" ] && [ "$EVENT_TIMESTAMP" != '$(timestamp)' ]; then
+# Depuis UTMStack v11.4 (contrôle #2836), $(timestamp) est refusé dans les commandes
+# (caractères jugés dangereux pour le shell) : les flows passent "-" à la place,
+# et le contrôle de rejeu est sauté ; la déduplication sur 7 jours reste le filet de sécurité.
+if [ -n "$EVENT_TIMESTAMP" ] && [ "$EVENT_TIMESTAMP" != "null" ] && [ "$EVENT_TIMESTAMP" != "-" ] && [ "$EVENT_TIMESTAMP" != '$(timestamp)' ]; then
     TS_CLEAN=$(echo "$EVENT_TIMESTAMP" | sed 's/\.[0-9]*//' | sed 's/+[0-9:]*//' | sed 's/Z$//' | tr 'T' ' ')
     EVENT_UNIX=$(TZ=UTC date -j -f "%Y-%m-%d %H:%M:%S" "$TS_CLEAN" "+%s" 2>/dev/null)
     NOW_UNIX=$(date +%s)
