@@ -100,7 +100,12 @@ if [ -n "$EVENT_TIMESTAMP" ] && [ "$EVENT_TIMESTAMP" != "null" ] && [ "$EVENT_TI
 fi
 
 # -------------------------------------------------------
-# 2. Déduplication par IP sur 7 jours (filet de sécurité)
+# 2. Mémoire des bans sur 7 jours : récidive
+# Jusqu'au 9 décembre 2026, une adresse présente dans cette mémoire était ignorée
+# pendant 7 jours, alors que son ban ne dure que 24 heures : un scanner revenu
+# entre le 2e et le 7e jour n'était plus banni. Désormais, une adresse déjà bannie
+# dans les 7 derniers jours est bannie à nouveau, pour 7 jours. Les exécutions en
+# double d'une même alerte restent sans effet grâce au contrôle du ban actif (étape 3).
 # -------------------------------------------------------
 RECENT_BANS="/conf/soar_recent_bans.txt"
 
@@ -115,32 +120,23 @@ if [ -f "$RECENT_BANS" ]; then
     fi
 fi
 
+DURATION="24h"
+ACTION="BAN"
 if grep -q " $IP$" "$RECENT_BANS" 2>/dev/null; then
-    echo "$(date) DEDUPE 7j: $IP already processed, skipping" >> "$LOG"
-    if [ -n "$ALERT_ID" ] && [ "$ALERT_ID" != "null" ]; then
-        TOKEN=$(cat /conf/utmstack_token.txt 2>/dev/null)
-        if [ -n "$TOKEN" ]; then
-            curl -sk -X POST "https://10.100.1.150/api/utm-alerts/status" \
-              -H "Authorization: Bearer $TOKEN" \
-              -H "Content-Type: application/json" \
-              -d "{\"alertIds\":[\"$ALERT_ID\"],\"status\":5,\"statusObservation\":\"Auto-closed by SOAR: IP already in dedup 7j\"}" \
-              >> "$LOG" 2>&1
-        fi
-    fi
-    echo "OK: $IP (dedup)"
-    exit 0
+    DURATION="168h"
+    ACTION="BAN RECIDIVE"
 fi
 
 # -------------------------------------------------------
 # 3. Bannissement CrowdSec
 # -------------------------------------------------------
 if ! /usr/local/bin/cscli decisions list --ip "$IP" 2>/dev/null | grep -q "ban"; then
-    /usr/local/bin/cscli decisions add --ip "$IP" --duration 24h --reason utmstack
+    /usr/local/bin/cscli decisions add --ip "$IP" --duration "$DURATION" --reason utmstack
     echo "$(date +%s) $IP" >> "$RECENT_BANS"
     logger -p local5.alert -t crowdsec \
       "CROWDSEC_BAN {\"event_type\":\"ban\",\"ip\":\"$IP\",\"reason\":\"utmstack\",\"country\":\"$COUNTRY\",\"as\":\"$ASN\",\"lat\":\"$LAT\",\"lon\":\"$LON\",\"type\":\"ban\"}"
-    echo "$(date) BAN: $IP ($COUNTRY / $ASN)" >> "$LOG"
-    echo "OK: BAN $IP ($COUNTRY / $ASN)"
+    echo "$(date) $ACTION: $IP ($COUNTRY / $ASN) durée $DURATION" >> "$LOG"
+    echo "OK: $ACTION $IP ($COUNTRY / $ASN) $DURATION"
 else
     echo "$(date) SKIP: $IP already in CrowdSec" >> "$LOG"
     echo "OK: $IP (exists)"
