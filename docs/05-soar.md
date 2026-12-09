@@ -40,9 +40,9 @@ Flow SOAR déclenche soar_ban.bat sur gest-srv (agent Windows)
     ↓
 SSH synchrone → OPNsense (10.100.1.254) : ConnectTimeout=3s
     ↓
-soar_ban.sh : Replay detection + déduplication 7j + cscli ban
+soar_ban.sh : détection du rejeu + contrôle du ban actif + mémoire des récidives (7 jours) + cscli ban
     ↓
-CrowdSec banne l'IP 24h
+CrowdSec banne l'IP 24 h (7 jours en cas de récidive)
     ↓
 logger syslog → CROWDSEC_BAN avec country/ASN → UTMStack
     ↓
@@ -154,7 +154,10 @@ if [ -n "$EVENT_TIMESTAMP" ] && [ "$EVENT_TIMESTAMP" != "null" ] && [ "$EVENT_TI
 fi
 
 # -------------------------------------------------------
-# 2. Déduplication IP 7 jours : filet de sécurité
+# 2. Mémoire des bans sur 7 jours : récidive
+# Une adresse déjà bannie dans les 7 derniers jours, dont le ban de 24 h
+# a expiré, est bannie à nouveau, pour 7 jours. Les exécutions en double
+# d'une même alerte restent sans effet grâce au contrôle du ban actif (étape 3).
 # -------------------------------------------------------
 RECENT_BANS="/conf/soar_recent_bans.txt"
 
@@ -169,20 +172,11 @@ if [ -f "$RECENT_BANS" ]; then
     fi
 fi
 
+DURATION="24h"
+ACTION="BAN"
 if grep -q " $IP$" "$RECENT_BANS" 2>/dev/null; then
-    echo "$(date) DEDUPE 7j: $IP already processed, skipping" >> "$LOG"
-    if [ -n "$ALERT_ID" ] && [ "$ALERT_ID" != "null" ]; then
-        TOKEN=$(cat /conf/utmstack_token.txt 2>/dev/null)
-        if [ -n "$TOKEN" ]; then
-            curl -sk -X POST "https://10.100.1.150/api/utm-alerts/status" \
-              -H "Authorization: Bearer $TOKEN" \
-              -H "Content-Type: application/json" \
-              -d "{\"alertIds\":[\"$ALERT_ID\"],\"status\":5,\"statusObservation\":\"Auto-closed by SOAR : IP already in dedup 7j\"}" \
-              >> "$LOG" 2>&1
-        fi
-    fi
-    echo "OK: $IP (dedup)"
-    exit 0
+    DURATION="168h"
+    ACTION="BAN RECIDIVE"
 fi
 
 # -------------------------------------------------------
@@ -192,12 +186,12 @@ fi
 [ -z "$ASN" ] || [ "$ASN" = "null" ] && ASN="AS0"
 
 if ! /usr/local/bin/cscli decisions list --ip "$IP" 2>/dev/null | grep -q "ban"; then
-    /usr/local/bin/cscli decisions add --ip "$IP" --duration 24h --reason utmstack
+    /usr/local/bin/cscli decisions add --ip "$IP" --duration "$DURATION" --reason utmstack
     echo "$(date +%s) $IP" >> "$RECENT_BANS"
     logger -p local5.alert -t crowdsec \
       "CROWDSEC_BAN {\"event_type\":\"ban\",\"ip\":\"$IP\",\"reason\":\"utmstack\",\"country\":\"$COUNTRY\",\"as\":\"$ASN\",\"type\":\"ban\"}"
-    echo "$(date) BAN: $IP ($COUNTRY / $ASN)" >> "$LOG"
-    echo "OK: BAN $IP ($COUNTRY / $ASN)"
+    echo "$(date) $ACTION: $IP ($COUNTRY / $ASN) durée $DURATION" >> "$LOG"
+    echo "OK: $ACTION $IP ($COUNTRY / $ASN) $DURATION"
 else
     echo "$(date) SKIP: $IP already in CrowdSec" >> "$LOG"
     echo "OK: $IP (exists)"
@@ -262,11 +256,25 @@ chmod 600 /conf/utmstack_token.txt
 
 ```bash
 /usr/local/bin/soar_ban.sh 45.205.1.71 ES 198193 2026-06-07T10:30:00Z
-# → OK: BAN 45.205.1.71 (ES / 198193)
-# → Sun Jun 7 12:32:00 CEST 2026 BAN: 45.205.1.71 (ES / 198193)
+# → OK: BAN 45.205.1.71 (ES / 198193) 24h
+# → Sun Jun 7 12:32:00 CEST 2026 BAN: 45.205.1.71 (ES / 198193) durée 24h
 
 /usr/local/bin/soar_ban.sh 45.205.1.71 ES 198193 2026-06-07T10:30:00Z
-# → OK: 45.205.1.71 (dedup)
+# → OK: 45.205.1.71 (exists)
+```
+
+Test de la récidive avec une adresse de documentation (RFC 5737), en simulant l'expiration du ban :
+
+```bash
+/usr/local/bin/soar_ban.sh 192.0.2.55 XX 0 - 192.0.2.55
+# → OK: BAN 192.0.2.55 (XX / 0) 24h
+cscli decisions delete --ip 192.0.2.55
+/usr/local/bin/soar_ban.sh 192.0.2.55 XX 0 - 192.0.2.55
+# → OK: BAN RECIDIVE 192.0.2.55 (XX / 0) 168h
+
+# Nettoyage
+cscli decisions delete --ip 192.0.2.55
+sed -i '' '/ 192\.0\.2\.55$/d' /conf/soar_recent_bans.txt
 ```
 
 ---
@@ -494,7 +502,7 @@ done
 chmod +x /usr/local/bin/utmstack-close-alerts.sh
 ```
 
-> ℹ️ **15 minutes** : fenêtre d'investigation pour les alertes SOAR avant fermeture automatique. Le ban CrowdSec ayant déjà été appliqué par soar_ban.sh, le replay SOAR pendant cette fenêtre est inoffensif grâce à la déduplication 7 jours.
+> ℹ️ **15 minutes** : fenêtre d'investigation pour les alertes SOAR avant fermeture automatique. Le ban CrowdSec ayant déjà été appliqué par soar_ban.sh, le replay SOAR pendant cette fenêtre est inoffensif : le script constate que le ban est encore actif et n'agit pas (`SKIP: already in CrowdSec`).
 
 > ℹ️ **Détection dynamique** : le script lit `utm_alert_response_rule WHERE rule_active = true` et extrait les noms d'alertes des conditions JSON. Tout nouveau flow SOAR activé est automatiquement inclus sans modifier ce script.
 
@@ -596,13 +604,16 @@ chmod +x /usr/local/bin/utmstack-pre-restart.sh
 
 ---
 
-### 3 niveaux de protection contre le replay
+### Protections contre le replay et traitement des récidives
 
 | Niveau | Mécanisme | Rôle |
 |---|---|---|
-| **1 : Purge PENDING** | Cron 5min dans `utmstack-close-alerts.sh` | Corrige la cause racine : empêche les retries en batch |
-| **2 : Timestamp event > 2h** | `TZ=UTC date -j` dans `soar_ban.sh` | Bloque les bans si UTMStack rejoue un vieux log |
-| **3 : Déduplication IP 7 jours** | `/conf/soar_recent_bans.txt` | Filet de sécurité si timestamp indisponible |
+| **1 : Purge PENDING** | Cron 5 min dans `utmstack-close-alerts.sh` | Corrige la cause racine : empêche les retries en batch |
+| **2 : Timestamp event > 2 h** | `TZ=UTC date -j` dans `soar_ban.sh` | Bloque les bans si UTMStack rejoue un vieux log. Inactif depuis UTMStack v11.4 : les flows transmettent `-` à la place de l'horodatage (contrôle #2836) |
+| **3 : Contrôle du ban actif** | `cscli decisions list --ip` | Une exécution en double, ou un retour de l'adresse pendant son ban, ne produit aucune nouvelle décision |
+| **4 : Mémoire des récidives (7 jours)** | `/conf/soar_recent_bans.txt` | Une adresse déjà bannie dans les 7 derniers jours, revenue après l'expiration de son ban, est bannie pour 7 jours (`BAN RECIDIVE`) |
+
+> ⚠️ **Incident du 9 décembre 2026 : les récidivistes n'étaient plus bannis.** Jusqu'à cette date, le niveau 4 était une « déduplication 7 jours » : toute adresse présente dans `/conf/soar_recent_bans.txt` était ignorée (`DEDUPE 7j: already processed, skipping`). Or le ban ne dure que 24 heures. Un scanner revenu entre le 2e et le 7e jour n'était donc plus jamais banni, alors que c'est précisément le profil le plus suspect. Constaté sur `64.23.241.213` (DigitalOcean) : bannie une première fois avant le 6 décembre, revenue le 8 avec une empreinte JA3 de client de minage, puis le 9 à 05h04 avec un scan lent qui a bien déclenché le flow 5002, sans aucun ban. La mémoire de 7 jours sert désormais à repérer la récidive au lieu de l'ignorer. Les doublons sont arrêtés par le niveau 3, qui existait déjà.
 
 ---
 
