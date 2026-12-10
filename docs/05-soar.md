@@ -731,7 +731,7 @@ $ssl.Dispose(); $tcp.Dispose()
 
 Le certificat est émis pour `studio.threatexploit.ai` et plusieurs noms de `threatwinds.com` (`apis`, `cdn`, `intelligence`, `inference`, `galaxy`). **ThreatWinds est le fournisseur de renseignement sur les menaces d'UTMStack** : la page « Threat Intelligence » de l'interface y renvoie, et le code d'UTMStack utilise ses bibliothèques. L'explication la plus probable est le téléchargement des flux de renseignement toutes les 12 heures ; le code de ce module n'étant pas public, elle n'est pas prouvée.
 
-Autrement dit, **une liste de réputation utilisée par UTMStack classe comme malveillante l'adresse de son propre fournisseur de renseignement.** C'était aussi l'origine des alertes « Known Malicious IP » visant `10.100.1.150`, notamment le 4 décembre.
+Autrement dit, **une liste de réputation utilisée par UTMStack classe comme malveillante l'adresse de son propre fournisseur de renseignement.** C'était aussi l'origine des alertes « Known Malicious IP » visant `10.100.1.150`, relevées notamment le 4 décembre.
 
 ### Correction : le paramètre `utmstack.tw.allowlist`
 
