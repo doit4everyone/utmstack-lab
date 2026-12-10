@@ -677,6 +677,89 @@ AND rule_definition_def NOT LIKE '%Microsoft Azure AD Sync%';
 
 ---
 
+## Faux positifs du renseignement sur les menaces : la liste d'exclusion native (v11.4)
+
+### Rappel : les connexions sortantes ne sont pas bannies
+
+Quand l'alerte « Known Malicious IP » concerne une connexion **sortante** (origine dans une plage privée du lab), `soar_ban.sh` ne bannit pas l'adresse distante : une liste de réputation peut se tromper sur un grand fournisseur, et un ban couperait un service légitime. Le script écrit `OUTBOUND` dans `/var/log/soar_ban.log` et émet un message syslog `SOAR_OUTBOUND`, que la règle « SOAR - Outbound Connection to Known Malicious IP (lab) » (`rules/soar/soar-outbound-malicious-ip.yml`) transforme en alerte critique, laissée ouverte pour l'investigation du poste. Premier faux positif traité de cette façon, le 12 novembre 2026 : `150.171.22.17` (Microsoft), exclue dans la règle.
+
+### Enquête du 7 au 10 décembre 2026 : le serveur UTMStack signalé par ses propres listes
+
+Le 7 décembre à 18h32, une alerte `SOAR_OUTBOUND` désigne comme origine `10.100.1.150`, c'est-à-dire **le serveur UTMStack lui-même**, et comme destination `34.160.1.174` (AS396982, Google Cloud). Le SOAR s'est comporté comme prévu : pas de ban, et la copie du flux vue côté WAN (adresse NAT du pare-feu) ignorée. Restait à savoir quel programme du serveur contactait cette adresse.
+
+**1. Les journaux de Suricata (OPNsense).** Les événements enregistrés pour l'adresse, et leur répartition par heure :
+
+```sh
+grep -h '34.160.1.174' /var/log/suricata/eve.json | jq -R -r 'fromjson? | select(.event_type=="dns" or .event_type=="tls" or .event_type=="http") | [.timestamp, .event_type, .src_ip, (.tls.sni // .http.hostname // .dns.queries[0].rrname // .dns.rrname // "")] | @tsv' | tail -20
+
+zgrep -h '34.160.1.174' /var/log/suricata/eve.json* | jq -R -r 'fromjson? | select(.event_type=="tls" and .src_ip=="10.100.1.150") | .timestamp[0:13]' | sort | uniq -c
+```
+
+Résultat : des connexions TLS sur le port 443, **sans nom de domaine (SNI)** et sans résolution DNS préalable, par rafales de **20 connexions toutes les 12 heures**, depuis au moins le 16 novembre. L'heure des rafales se décale après chaque redémarrage du serveur : c'est une tâche périodique, pas une attaque.
+
+**2. Le conteneur à l'origine (serveur UTMStack).** Les conteneurs Docker ont leurs propres adresses : `ss` sur l'hôte ne les voit pas. On capture les ouvertures de connexion pendant une rafale, ici programmée pour le lendemain matin :
+
+```bash
+sudo tee /root/cap-34160.sh >/dev/null <<'EOS'
+#!/bin/sh
+timeout 3600 tcpdump -ni any -c 10 'host 34.160.1.174 and tcp[tcpflags] & tcp-syn != 0' > /root/cap-34160.txt 2>&1
+docker network inspect docker_gwbridge bridge --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}' >> /root/cap-34160.txt
+EOS
+sudo chmod 700 /root/cap-34160.sh
+sudo systemd-run --on-calendar='2026-12-08 06:00:00 Europe/Zurich' --unit=cap-34160 /root/cap-34160.sh
+```
+
+La capture montre le chemin d'un conteneur Docker Swarm : `172.18.0.3` sur une interface `veth`, puis `docker_gwbridge`, puis la carte réseau du serveur avec traduction en `10.100.1.150`. La connexion aboutit (réponse SYN-ACK en 12 ms). Dans `docker_gwbridge`, le nom `gateway_…` associé à `172.18.0.3` ne contient pas l'identifiant du conteneur, mais le début de son `SandboxID` (ici `6a5768fcaeb0`) :
+
+```bash
+sudo docker ps -q | xargs sudo docker inspect --format '{{.Name}} {{.NetworkSettings.SandboxID}}' | grep 6a5768fcaeb0
+```
+
+Le conteneur est **`utmstack_event-processor-worker`**, le moteur d'analyse des événements.
+
+**3. Le service contacté.** Le certificat présenté par l'adresse, lu depuis une machine hors du lab (une connexion depuis le serveur aurait déclenché une nouvelle alerte), en PowerShell :
+
+```powershell
+$tcp = New-Object Net.Sockets.TcpClient('34.160.1.174', 443)
+$ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false, ({ $true }))
+$ssl.AuthenticateAsClient('34.160.1.174')
+$c = New-Object Security.Cryptography.X509Certificates.X509Certificate2($ssl.RemoteCertificate)
+$c.Subject; $c.Issuer
+($c.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' }).Format($true)
+$ssl.Dispose(); $tcp.Dispose()
+```
+
+Le certificat est émis pour `studio.threatexploit.ai` et plusieurs noms de `threatwinds.com` (`apis`, `cdn`, `intelligence`, `inference`, `galaxy`). **ThreatWinds est le fournisseur de renseignement sur les menaces d'UTMStack** : la page « Threat Intelligence » de l'interface y renvoie, et le code d'UTMStack utilise ses bibliothèques. L'explication la plus probable est le téléchargement des flux de renseignement toutes les 12 heures ; le code de ce module n'étant pas public, elle n'est pas prouvée.
+
+Autrement dit, **une liste de réputation utilisée par UTMStack classe comme malveillante l'adresse de son propre fournisseur de renseignement.** C'était aussi l'origine des alertes « Known Malicious IP » visant `10.100.1.150`, notamment le 4 décembre.
+
+### Correction : le paramètre `utmstack.tw.allowlist`
+
+UTMStack v11.4 ajoute une liste d'exclusion pour les flux de renseignement (migration `20261124002_add_threat_intel_allowlist_param.xml`). Les adresses IP, plages CIDR et domaines qu'elle contient ne produisent plus d'alerte. Les adresses privées et de bouclage en sont déjà exclues automatiquement.
+
+Dans l'interface : **Application settings** (`/app-management/settings/application-config`), section **Threat Intelligence**, champ **Allowlist (IPs, CIDRs, Domains)**. Le champ prend une entrée à la fois (bouton **Add**), puis la section s'enregistre. Il accepte les jokers de domaine (`*.example.com`). Le lab y a placé :
+
+| Entrée | Raison |
+|---|---|
+| `34.160.1.174` | ThreatWinds, appelée par le serveur UTMStack lui-même |
+| `150.171.22.17` | Microsoft, faux positif du 12 novembre 2026 |
+
+Contrôles après enregistrement, sur le serveur UTMStack :
+
+```bash
+sudo docker exec $(sudo docker ps -qf name=utmstack_postgres) psql -U postgres -d utmstack -c "SELECT conf_param_short, conf_param_value FROM utm_configuration_parameter WHERE conf_param_short IN ('utmstack.tw.enable','utmstack.tw.allowlist');"
+
+sudo docker exec $(sudo docker ps -qf name=utmstack_event-processor-worker) cat /workdir/pipeline/system_plugins_feeds.yaml
+```
+
+La requête ne lit volontairement que ces deux paramètres : la même section contient la clé et le secret de l'API ThreatWinds. Le fichier `system_plugins_feeds.yaml`, lu par le moteur d'événements, doit contenir `enabled: true` et les entrées sous `allowlist`.
+
+**Validé le 10 décembre 2026** : les deux rafales suivant l'ajout ont bien eu lieu (visibles dans `eve.json`), sans aucune nouvelle entrée pour `34.160.1.174` dans `/var/log/soar_ban.log`.
+
+> ⚠️ **Limites.** La liste native exclut une adresse **pour toutes les origines**, pas seulement pour le serveur UTMStack : elle est moins fine qu'une exclusion dans la règle. L'exclusion de `150.171.22.17` reste donc aussi dans `soar-outbound-malicious-ip.yml`, comme filet de sécurité. Une adresse d'équilibreur de charge Google peut changer : si l'alerte revient avec une autre adresse de la plage 34.x, refaire la vérification du certificat. Enfin, **ne jamais exclure l'origine `10.100.1.150`** : un SIEM compromis qui communique avec l'extérieur est précisément ce que cette règle doit détecter.
+
+---
+
 ## Limitations connues : UTMStack v11.2.8 Community Edition
 
 | Limitation | Description | Contournement |
