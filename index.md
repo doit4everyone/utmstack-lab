@@ -43,17 +43,20 @@ Toutes les procédures sont testées et validées en conditions réelles sous VM
 
 > ℹ️ **UTMStack est un SIEM** : il centralise, corrèle et analyse les événements de sécurité. Un SIEM ne remplace pas un antivirus/EDR (protection des endpoints) ni une solution de conformité et protection des données (type Microsoft Purview). Ces outils sont complémentaires : le SIEM agit au niveau réseau et infrastructure, l'EDR protège les machines de l'intérieur.
 
+> 👥 **À qui s'adresse ce lab ?** Aux prestataires informatiques, aux informaticiens internes des PME moyennes, aux personnes en formation et à la communauté UTMStack. Ce n'est pas un mode d'emploi pour une PME à petit budget : voir [À qui s'adresse ce lab](https://doit4everyone.github.io/utmstack-lab/docs/00-public.html) et le [chapitre 13](https://doit4everyone.github.io/utmstack-lab/docs/13-pme-petit-budget.html).
+
 ---
 
 ## 🗂️ Procédures
 
 | Guide | Description |
 | --- | --- |
+| [00 : À qui s'adresse ce lab 🆕](https://doit4everyone.github.io/utmstack-lab/docs/00-public.html) | Publics visés, et ce que ce lab n'est pas |
 | [01 : Installation & Architecture](https://doit4everyone.github.io/utmstack-lab/docs/01-installation.html) | Installation VMware, bug DHCP critique, optimisations lab |
 | [02 : Intégration Suricata](https://doit4everyone.github.io/utmstack-lab/docs/02-suricata.html) | Pipeline OPNsense → UTMStack port 7019, syslog-ng, cartes VMXNET3 pour le mode IPS |
 | [03 : Intégration CrowdSec](https://doit4everyone.github.io/utmstack-lab/docs/03-crowdsec.html) | Décisions CrowdSec → UTMStack, whitelist Azure/Cloudflare + réseaux internes |
 | [04 : Dashboards](https://doit4everyone.github.io/utmstack-lab/docs/04-dashboards.html) | Visualisations Suricata & CrowdSec dans UTMStack |
-| [05 : SOAR & Automatisation](https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html) | Réponse automatique aux incidents via playbooks UTMStack ⚠️ *v0.1* |
+| [05 : SOAR & Automatisation](https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html) | Réponse automatique aux incidents via playbooks UTMStack, bannissement prolongé des récidivistes, liste d'exclusion du renseignement sur les menaces ⚠️ *v0.1* |
 | [06 : SOC AI](https://doit4everyone.github.io/utmstack-lab/docs/06-soc-ai.html) | Analyse automatique des alertes : architecture backend, limites du prompt natif |
 | [07 : Règles Suricata avancées](https://doit4everyone.github.io/utmstack-lab/docs/07-custom-rules.html) | suricata-update, NF Rules networkforensic.dk, IPS drop mode, CINS, 🆕 règle custom DVR/IoT |
 | [08 : Audit NTLM & Migration Kerberos](https://doit4everyone.github.io/utmstack-lab/docs/08-ntlm-audit.html) | WEF, GPO, Intune, dashboard SIEM, roadmap Phase 1→3 : Server 2025 |
@@ -61,7 +64,8 @@ Toutes les procédures sont testées et validées en conditions réelles sous VM
 | [10 : Intégrations agents et sources de logs](https://doit4everyone.github.io/utmstack-lab/docs/10-integrations-agents.html) | Agents Windows/Linux, M365, Azure Event Hub, SOC AI natif, règles custom Defender & O365 |
 | [10b : Sysmon, Déploiement et configuration](https://doit4everyone.github.io/utmstack-lab/docs/10-sysmon.html) | Sysmon v15.21, deux configs XML (postes/DC), méthode registre ANSSI, WEF self-subscription → UTMStack |
 | [11 : Règles de corrélation YAML](https://doit4everyone.github.io/utmstack-lab/docs/11-correlations-yaml.html) | Migration UTMStack v11.3.0, 48 règles personnalisées (séries W, WD, S, L, M, A et clones de règles natives), 34 techniques MITRE ATT&CK |
-| [12 : Scanners Internet 🆕](https://doit4everyone.github.io/utmstack-lab/docs/12-scanners-internet.html) | Couverture des règles NF mesurée (théorie et trafic réel sur 30 jours), règles locales Modat, BinaryEdge, Censys et Group-IB régénérées chaque semaine, tableau de bord « Scanners Internet » |
+| [12 : Scanners Internet](https://doit4everyone.github.io/utmstack-lab/docs/12-scanners-internet.html) | Couverture des règles NF mesurée (théorie et trafic réel sur 30 jours), règles locales Modat, BinaryEdge, Censys et Group-IB régénérées chaque semaine, tableau de bord « Scanners Internet » |
+| [13 : Et pour une PME à petit budget ? 🆕](https://doit4everyone.github.io/utmstack-lab/docs/13-pme-petit-budget.html) | Blocage des scanners sur six pare-feu propriétaires, protéger, voir, réagir, juger, priorités concrètes pour une PME sans SIEM |
 
 ---
 
@@ -133,11 +137,17 @@ Déploiement de Sysmon v15.21 (schéma 4.91) en environnement hybride AD + Intun
 
 Création et validation de règles de corrélation personnalisées pour UTMStack v11.3.0, couvrant 34 techniques MITRE ATT&CK. Toutes les règles ont été migrées vers le nouveau schéma `event.*` de la v11.3.0 et revalidées par un test réel, à l'exception de la série Azure (intégration désactivée) et des règles impossibles à provoquer dans le lab, signalées dans le chapitre. Six séries organisées par source de logs : **W** (Windows natif : verrouillage, Pass-the-Hash, Kerberoasting, tâches planifiées, services suspects, clés Run), **WD** (Windows Defender : détection de malware, Tamper Protection, exclusions), **S** (Sysmon via WEF : LOLBAS, accès LSASS, named pipes C2, NTDS), **L** (Linux auditd : force brute SSH, sudo), **M** (Microsoft 365/Entra ID : force brute, pays inhabituel, vol de session, consentement OAuth, audit, étiquetage Purview, accès conditionnel) et **A** (Azure Activity Log : attribution de rôle, diagnostic settings, Key Vault, verrous de ressources, destruction bloquée). Le chapitre documente aussi la méthode pour corriger une règle native sans perdre la correction au redémarrage, les bonnes pratiques d'écriture des règles apprises pendant la migration et les prérequis de collecte. [Bibliothèque de règles YAML sur GitHub](https://github.com/doit4everyone/utmstack-lab/tree/main/rules).
 
-### 🌐 Scanners Internet 🆕
+### 🌐 Scanners Internet
 
 [→ Mesurer et combler les trous des règles NF](https://doit4everyone.github.io/utmstack-lab/docs/12-scanners-internet.html)
 
 Les règles NF bloquent les scanners Internet connus, mais que laissent-elles passer ? Mesure de leur couverture face à 75 organisations de scanners (30 % des adresses connues), puis face au trafic réellement reçu sur 30 jours (81 % du trafic des scanners connus déjà couvert). Règles Suricata locales pour les trous qui comptent : Modat et BinaryEdge régénérées chaque semaine depuis leurs listes officielles, Censys et Group-IB en règles fixes vérifiées. Contrôle du double comptage et tableau de bord UTMStack « Scanners Internet » créé en SQL. [Scripts de mesure sur GitHub](https://github.com/doit4everyone/utmstack-lab/tree/main/scripts/scanners).
+
+### 💡 Et pour une PME à petit budget ? 🆕
+
+[→ Ce que le lab enseigne à une PME sans SIEM](https://doit4everyone.github.io/utmstack-lab/docs/13-pme-petit-budget.html)
+
+Le blocage des scanners peut-il se reproduire sur un pare-feu propriétaire ? Comparaison de six éditeurs (Fortinet, Palo Alto Networks, Sophos, WatchGuard, Check Point, SonicWall) : catégorie native, contenu consultable, limites des listes externes. Toute liste de blocage a du retard, un SIEM détecte mais ne protège pas, un SOAR peut tomber en panne en silence. D'où les priorités pour une PME à petit budget : réduire l'exposition, des sauvegardes fiables, un EDR, et quelqu'un qui réagit.
 
 ---
 

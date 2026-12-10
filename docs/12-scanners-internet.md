@@ -481,4 +481,4 @@ Pour une PME, l'ordre raisonnable est : réduire d'abord ce qui est exposé, pui
 
 ---
 
-[← Règles de corrélation YAML](11-correlations-yaml.md) | [Retour à l'index →](../)
+[← Règles de corrélation YAML](11-correlations-yaml.md) | [Retour à l'index](../) | [Et pour une PME à petit budget ? →](13-pme-petit-budget.md)

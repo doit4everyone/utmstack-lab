@@ -22,11 +22,12 @@
 
 | Guide | Description |
 |-------|-------------|
+| [00 : À qui s'adresse ce lab](docs/00-public.md) | Publics visés, et ce que ce lab n'est pas |
 | [01 : Installation et architecture](docs/01-installation.md) | Installation VMware, bug DHCP critique, optimisations lab |
 | [02 : Intégration Suricata](docs/02-suricata.md) | Pipeline OPNsense → UTMStack port 7019, syslog-ng, cartes VMXNET3 pour le mode IPS |
 | [03 : Intégration CrowdSec](docs/03-crowdsec.md) | Décisions CrowdSec → UTMStack, whitelist Azure/Cloudflare + réseaux internes |
 | [04 : Dashboards](docs/04-dashboards.md) | Visualisations Suricata & CrowdSec dans UTMStack |
-| [05 : SOAR et automatisation](docs/05-soar.md) | Réponse automatique aux incidents via playbooks UTMStack |
+| [05 : SOAR et automatisation](docs/05-soar.md) | Réponse automatique aux incidents via playbooks UTMStack, bannissement prolongé des récidivistes, liste d'exclusion du renseignement sur les menaces |
 | [06 : SOC AI](docs/06-soc-ai.md) | Analyse automatique des alertes : architecture backend, limites du prompt natif |
 | [07 : Règles Suricata avancées](docs/07-custom-rules.md) | suricata-update, NF Rules networkforensic.dk, IPS drop mode, CINS, règle custom DVR/IoT |
 | [08 : Audit NTLM et migration Kerberos](docs/08-ntlm-audit.md) | WEF, GPO, Intune, dashboard SIEM, roadmap Phase 1→3, Server 2025 |
@@ -35,6 +36,7 @@
 | [10b : Sysmon, déploiement et configuration](docs/10-sysmon.md) | Sysmon v15.21, méthode registre ANSSI, WEF self-subscription → UTMStack |
 | [11 : Règles de corrélation YAML](docs/11-correlations-yaml.md) | Migration v11.3.0, 48 règles personnalisées (séries W, WD, S, L, M, A et clones de règles natives), 34 techniques MITRE ATT&CK |
 | [12 : Scanners Internet](docs/12-scanners-internet.md) | Couverture des règles NF mesurée, règles locales Modat, BinaryEdge, Censys et Group-IB, tableau de bord « Scanners Internet » |
+| [13 : Et pour une PME à petit budget ?](docs/13-pme-petit-budget.md) | Blocage des scanners sur six pare-feu propriétaires, priorités concrètes pour une PME sans SIEM |
 
 | Annexe | Description |
 |--------|-------------|
