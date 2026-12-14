@@ -1,6 +1,6 @@
 # 🛡️ UTMStack Lab : guide et procédures de déploiement
 
-**UTMStack v11.3.0 Community Edition**  
+**UTMStack v11.4.7 Community Edition**  
 *Environnement de lab, consultant IT indépendant, Suisse 🇨🇭*
 
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Disponible-brightgreen)](https://doit4everyone.github.io/utmstack-lab/)
@@ -14,7 +14,7 @@
 
 🇬🇧 *English version: coming soon*
 
-> ⚠️ **Mise à jour UTMStack v11.3.0 (novembre 2026).** La v11.3.0 remplace les champs `log.*` par `event.*` : les règles de corrélation écrites pour v11.2 ne se déclenchent plus. La [bibliothèque de règles](rules/) et le [chapitre 11](docs/11-correlations-yaml.md) ont été migrés et revalidés. Les autres chapitres décrivent encore l'état v11.2 et seront révisés progressivement. L'état complet du dépôt pour v11.2 reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final).
+> ⚠️ **Mise à jour UTMStack v11.3.0 (novembre 2026).** La v11.3.0 remplace les champs `log.*` par `event.*` : les règles de corrélation écrites pour v11.2 ne se déclenchent plus. La [bibliothèque de règles](rules/) et le [chapitre 11](docs/11-correlations-yaml.md) ont été migrés et revalidés. Les autres chapitres décrivent encore l'état v11.2 et seront révisés progressivement. L'état complet du dépôt pour v11.2 reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final). Le lab tourne en **v11.4.7** depuis le 14 décembre 2026 (mises à jour appliquées à la main, voir le [chapitre 05](docs/05-soar.md)) ; les règles ont été validées en v11.3.0.
 
 ---
 
@@ -71,10 +71,10 @@
 
 | Composant | Détail |
 |-----------|--------|
-| **SIEM** | UTMStack v11.3.0 Community Edition |
+| **SIEM** | UTMStack v11.4.7 Community Edition |
 | **Hôte** | HP Elite Tower 800 G9, i7-14700, 64 GB RAM |
 | **Hyperviseur** | VMware Workstation |
-| **Firewall / IDS** | OPNsense 26.1 + Suricata 8.0.5 |
+| **Firewall / IDS** | OPNsense 26.7 + Suricata 8.0.8 |
 | **OS SIEM** | Ubuntu 24.04 LTS (10.100.1.150) |
 | **Active Directory** | Windows Server 2025, topologie multi-sites (2 DC, 2 sites AD) |
 | **Agents Windows** | DC01-MAIN-SITE, DC01-RM, gest-srv, un poste géré par Intune (Win 11 24H2), WIN11-AD-TESTS (Win 11 24H2) |
@@ -86,7 +86,7 @@
 
 ## 🔩 Stack technique
 
-- **IDS** : Suricata 8.0.5 sur OPNsense, Emerging Threats Open, NF Rules et règles custom
+- **IDS** : Suricata 8.0.8 sur OPNsense, Emerging Threats Open, NF Rules et règles custom
 - **HIDS** : CrowdSec et bouncer OPNsense, blocage en temps réel, whitelist étendue
 - **SOAR** : UTMStack Incident Response + SSH → CrowdSec
 - **WEF** : Windows Event Forwarding, self-subscription locale : NTLM et Sysmon → ForwardedEvents → UTMStack

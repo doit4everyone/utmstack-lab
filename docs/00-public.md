@@ -65,7 +65,7 @@ La documentation officielle d'UTMStack est succincte, et les changements de comp
 
 ---
 
-> ℹ️ *Lab exploité sur UTMStack v11.4.2 CE, OPNsense 26.7, Suricata 8, décembre 2026.*
+> ℹ️ *Lab exploité sur UTMStack v11.4.7 CE, OPNsense 26.7, Suricata 8, décembre 2026.*
 
 ---
 
