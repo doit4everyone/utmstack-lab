@@ -1,6 +1,6 @@
 # 🛡️ UTMStack Lab : guide et procédures de déploiement
 
-**UTMStack v11.4.7 Community Edition**  
+**UTMStack v11.4.11 Community Edition**  
 *Environnement de lab, consultant IT indépendant, Suisse 🇨🇭*
 
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Disponible-brightgreen)](https://doit4everyone.github.io/utmstack-lab/)
@@ -14,7 +14,7 @@
 
 🇬🇧 *English version: coming soon*
 
-> ⚠️ **Mise à jour UTMStack v11.3.0 (novembre 2026).** La v11.3.0 remplace les champs `log.*` par `event.*` : les règles de corrélation écrites pour v11.2 ne se déclenchent plus. La [bibliothèque de règles](rules/) et le [chapitre 11](docs/11-correlations-yaml.md) ont été migrés et revalidés. Les autres chapitres décrivent encore l'état v11.2 et seront révisés progressivement. L'état complet du dépôt pour v11.2 reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final). Le lab tourne en **v11.4.7** depuis le 14 décembre 2026 (mises à jour appliquées à la main, voir le [chapitre 05](docs/05-soar.md)) ; les règles ont été validées en v11.3.0.
+> ⚠️ **Mise à jour UTMStack v11.3.0 (novembre 2026).** La v11.3.0 remplace les champs `log.*` par `event.*` : les règles de corrélation écrites pour v11.2 ne se déclenchent plus. La [bibliothèque de règles](rules/) et le [chapitre 11](docs/11-correlations-yaml.md) ont été migrés et revalidés. Les autres chapitres décrivent encore l'état v11.2 et seront révisés progressivement. L'état complet du dépôt pour v11.2 reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final). Le lab tourne en **v11.4.11** depuis le 22 décembre 2026 (mises à jour appliquées à la main, voir le [chapitre 05](docs/05-soar.md)) ; les règles ont été validées en v11.3.0.
 
 ---
 
@@ -71,7 +71,7 @@
 
 | Composant | Détail |
 |-----------|--------|
-| **SIEM** | UTMStack v11.4.7 Community Edition |
+| **SIEM** | UTMStack v11.4.11 Community Edition |
 | **Hôte** | HP Elite Tower 800 G9, i7-14700, 64 GB RAM |
 | **Hyperviseur** | VMware Workstation |
 | **Firewall / IDS** | OPNsense 26.7 + Suricata 8.0.8 |

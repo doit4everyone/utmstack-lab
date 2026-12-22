@@ -1,6 +1,6 @@
 ---
 title: "UTMStack Lab : Guide et Procédures de déploiement | DoIt4Everyone"
-description: "UTMStack v11.4.7 Community Edition : Procédures de déploiement pour lab PME Suisse : installation VMware, Suricata, CrowdSec, SOAR automatisé, OPNsense, audit NTLM & migration Kerberos, Sysmon v15.21 + WEF, intégrations agents Windows/Linux/M365/Azure, 48 règles de corrélation YAML custom couvrant 33 techniques MITRE ATT&CK."
+description: "UTMStack v11.4.11 Community Edition : Procédures de déploiement pour lab PME Suisse : installation VMware, Suricata, CrowdSec, SOAR automatisé, OPNsense, audit NTLM & migration Kerberos, Sysmon v15.21 + WEF, intégrations agents Windows/Linux/M365/Azure, 48 règles de corrélation YAML custom couvrant 33 techniques MITRE ATT&CK."
 lang: fr
 permalink: /
 ---
@@ -27,7 +27,7 @@ permalink: /
 
 # UTMStack Lab : Guide et Procédures de déploiement
 
-UTMStack v11.4.7 Community Edition : Procédures de déploiement pour lab PME Suisse. Installation VMware, Suricata, CrowdSec, SOAR, OPNsense, intégrations agents Windows/Linux/M365/Azure.
+UTMStack v11.4.11 Community Edition : Procédures de déploiement pour lab PME Suisse. Installation VMware, Suricata, CrowdSec, SOAR, OPNsense, intégrations agents Windows/Linux/M365/Azure.
 
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Disponible-brightgreen)](https://doit4everyone.github.io/utmstack-lab/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://doit4everyone.github.io/utmstack-lab/LICENSE)
 
@@ -35,11 +35,11 @@ UTMStack v11.4.7 Community Edition : Procédures de déploiement pour lab PME Su
 
 ## 📖 À propos
 
-Ce site documente le déploiement complet d'un lab **UTMStack v11.4.7 Community Edition** dans un environnement simulant une infrastructure PME, incluant l'intégration Suricata IDS, CrowdSec, l'automatisation SOAR pour la réponse automatique aux incidents, l'audit NTLM en préparation de la migration vers Kerberos (roadmap Microsoft 2025-2027), et les intégrations agents Windows/Linux, Microsoft 365 et Azure.
+Ce site documente le déploiement complet d'un lab **UTMStack v11.4.11 Community Edition** dans un environnement simulant une infrastructure PME, incluant l'intégration Suricata IDS, CrowdSec, l'automatisation SOAR pour la réponse automatique aux incidents, l'audit NTLM en préparation de la migration vers Kerberos (roadmap Microsoft 2025-2027), et les intégrations agents Windows/Linux, Microsoft 365 et Azure.
 
 Toutes les procédures sont testées et validées en conditions réelles sous VMware Workstation, avec OPNsense comme firewall/IDS.
 
-> ⚠️ **Mise à jour UTMStack v11.3.0 (novembre 2026).** Le lab est passé en v11.3.0, qui remplace les champs `log.*` par `event.*`. Le [chapitre 11](https://doit4everyone.github.io/utmstack-lab/docs/11-correlations-yaml.html) et la [bibliothèque de règles](https://github.com/doit4everyone/utmstack-lab/tree/main/rules) ont été migrés et revalidés ; les autres chapitres décrivent encore l'état v11.2 et seront révisés progressivement. L'état v11.2 complet reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final). Le lab tourne en **v11.4.7** depuis le 14 décembre 2026 (mises à jour appliquées à la main, voir le [chapitre 05](https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html)) ; les règles ont été validées en v11.3.0.
+> ⚠️ **Mise à jour UTMStack v11.3.0 (novembre 2026).** Le lab est passé en v11.3.0, qui remplace les champs `log.*` par `event.*`. Le [chapitre 11](https://doit4everyone.github.io/utmstack-lab/docs/11-correlations-yaml.html) et la [bibliothèque de règles](https://github.com/doit4everyone/utmstack-lab/tree/main/rules) ont été migrés et revalidés ; les autres chapitres décrivent encore l'état v11.2 et seront révisés progressivement. L'état v11.2 complet reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final). Le lab tourne en **v11.4.11** depuis le 22 décembre 2026 (mises à jour appliquées à la main, voir le [chapitre 05](https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html)) ; les règles ont été validées en v11.3.0.
 
 > ℹ️ **UTMStack est un SIEM** : il centralise, corrèle et analyse les événements de sécurité. Un SIEM ne remplace pas un antivirus/EDR (protection des endpoints) ni une solution de conformité et protection des données (type Microsoft Purview). Ces outils sont complémentaires : le SIEM agit au niveau réseau et infrastructure, l'EDR protège les machines de l'intérieur.
 
@@ -167,7 +167,7 @@ Le blocage des scanners peut-il se reproduire sur un pare-feu propriétaire ? Co
 
 | Composant | Détail |
 | --- | --- |
-| **SIEM** | UTMStack v11.4.7 Community Edition |
+| **SIEM** | UTMStack v11.4.11 Community Edition |
 | **Hôte** | HP Elite Tower 800 G9 : i7-14700, 64 GB RAM |
 | **Hyperviseur** | VMware Workstation |
 | **Firewall / IDS** | OPNsense 26.7 + Suricata 8.0.8 |

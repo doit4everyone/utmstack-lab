@@ -173,7 +173,7 @@ Dans les deux cas, la règle reste la même : réduire l'exposition protège, le
 
 ---
 
-> ℹ️ *Recherche menée en décembre 2026 sur la documentation publique des éditeurs. Lab exploité sur UTMStack v11.4.7 CE, OPNsense 26.7, Suricata 8.*
+> ℹ️ *Recherche menée en décembre 2026 sur la documentation publique des éditeurs. Lab exploité sur UTMStack v11.4.11 CE, OPNsense 26.7, Suricata 8.*
 
 ---
 
