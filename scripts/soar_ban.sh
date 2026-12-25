@@ -1,4 +1,6 @@
 #!/bin/sh
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+export PATH
 LOG="/var/log/soar_ban.log"
 IP=$1
 COUNTRY=$2
@@ -70,19 +72,33 @@ fi
 # Le client OpenVPN du deuxième site (portable) peut se présenter avec
 # l'adresse publique du lab elle-même. Cette adresse est dynamique :
 # elle est résolue à chaque exécution par le nom DynDNS du pare-feu.
-# Si la résolution échoue, le bannissement continue (avertissement au journal).
+# Les résolveurs publics sont interrogés directement : la liste de
+# /etc/resolv.conf peut contenir un serveur muet ou un DNS interne qui
+# ne connaît pas ce nom (constaté le 25 décembre 2026).
+# Si aucun ne répond, la dernière adresse connue est utilisée.
 SELF_FQDN="ms.lab.local"
-SELF_IPS=$(drill "$SELF_FQDN" A 2>/dev/null | awk '$1 !~ /^;/ && $3 == "IN" && $4 == "A" {print $5}')
-if [ -z "$SELF_IPS" ]; then
-    echo "$(date) WARN: $SELF_FQDN not resolved, own public address not checked" >> "$LOG"
+SELF_DNS="9.9.9.9 1.1.1.1"
+SELF_CACHE="/conf/soar_self_ip.txt"
+SELF_IP=""
+for DNS in $SELF_DNS; do
+    SELF_IP=$(timeout 3 drill "@$DNS" "$SELF_FQDN" A 2>/dev/null | awk '$1 !~ /^;/ && $3 == "IN" && $4 == "A" {print $5; exit}')
+    # Une réponse vide, mal formée ou privée n'est pas l'adresse publique
+    echo "$SELF_IP" | grep -Eq '^([0-9]{1,3}[.]){3}[0-9]{1,3}$' || SELF_IP=""
+    case "$SELF_IP" in
+        10.*|127.*|169.254.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) SELF_IP="" ;;
+    esac
+    [ -n "$SELF_IP" ] && break
+done
+if [ -n "$SELF_IP" ]; then
+    echo "$SELF_IP" > "$SELF_CACHE.$$" && mv "$SELF_CACHE.$$" "$SELF_CACHE"
 else
-    for SELF_IP in $SELF_IPS; do
-        if [ "$IP" = "$SELF_IP" ]; then
-            echo "$(date) SKIP: $IP is the lab public address ($SELF_FQDN), not banning" >> "$LOG"
-            echo "OK: $IP (lab public address)"
-            exit 0
-        fi
-    done
+    SELF_IP=$(cat "$SELF_CACHE" 2>/dev/null)
+    echo "$(date) WARN: $SELF_FQDN not resolved, last known address used: ${SELF_IP:-none}" >> "$LOG"
+fi
+if [ -n "$SELF_IP" ] && [ "$IP" = "$SELF_IP" ]; then
+    echo "$(date) SKIP: $IP is the lab public address ($SELF_FQDN), not banning" >> "$LOG"
+    echo "OK: $IP (lab public address)"
+    exit 0
 fi
 
 # -------------------------------------------------------
