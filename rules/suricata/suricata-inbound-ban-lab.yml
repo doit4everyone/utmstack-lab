@@ -19,7 +19,7 @@ where: |-
   exists("origin.ip") &&
   !startsWith("origin.ip", "10.") &&
   !startsWith("origin.ip", "192.168.") &&
-  !startsWith("origin.ip", "172.") &&
+  !regexMatch("origin.ip", "^172[.](1[6-9]|2[0-9]|3[01])[.]") &&
   (equals("event.alert.signature_id", 5024801) ||
   equals("event.alert.signature_id", 2023753) ||
   equals("event.alert.signature_id", 1000043) ||
