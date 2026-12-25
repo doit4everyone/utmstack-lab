@@ -30,7 +30,8 @@ where: |-
   equals("event.alert.signature_id", 2610542) ||
   equals("event.alert.signature_id", 2610850) ||
   regexMatch("event.alert.signature", "^ETN AGGRESSIVE IPs Group [0-9]+$") ||
-  regexMatch("event.alert.signature", "^ET SCAN "))
+  regexMatch("event.alert.signature", "^ET SCAN ") ||
+  (regexMatch("event.alert.signature", "^ET EXPLOIT ") && equals("event.direction", "to_server")))
 afterEvents: []
 groupBy: []
 deduplicateBy: []
