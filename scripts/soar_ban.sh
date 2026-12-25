@@ -16,17 +16,6 @@ echo "$(date) START: IP=$IP COUNTRY=$COUNTRY ASN=$ASN TS=$EVENT_TIMESTAMP ORIGIN
 # Coordonnées UTMStack de l'adresse (carte CrowdSec) : vides si absentes ou non numériques
 echo "$LAT" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LAT=""
 echo "$LON" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LON=""
-# Coordonnées absentes (UTMStack v11.4 refuse de transmettre une longitude négative, contrôle #2836) :
-# recherche dans la base GeoLite2-City de CrowdSec, sur OPNsense
-GEO_DB="/var/db/crowdsec/data/GeoLite2-City.mmdb"
-if { [ -z "$LAT" ] || [ -z "$LON" ]; } && [ -x /usr/local/bin/mmdblookup ] && [ -r "$GEO_DB" ]; then
-    LAT=$(/usr/local/bin/mmdblookup --file "$GEO_DB" --ip "$IP" location latitude 2>/dev/null | awk '/<double>/{print $1}')
-    LON=$(/usr/local/bin/mmdblookup --file "$GEO_DB" --ip "$IP" location longitude 2>/dev/null | awk '/<double>/{print $1}')
-    echo "$LAT" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LAT=""
-    echo "$LON" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LON=""
-    echo "$(date) GEO: $IP -> lat=$LAT lon=$LON (GeoLite2-City local)" >> "$LOG"
-fi
-
 # -------------------------------------------------------
 # 0. Protection des adresses internes
 # -------------------------------------------------------
@@ -73,6 +62,27 @@ if [ -n "$ORIGIN" ] && [ "$ORIGIN" != "null" ] && [ "$ORIGIN" != "$IP" ]; then
             exit 0
             ;;
     esac
+fi
+
+# -------------------------------------------------------
+# 0c. Adresse publique du lab (dynamique)
+# -------------------------------------------------------
+# Le client OpenVPN du deuxième site (portable) peut se présenter avec
+# l'adresse publique du lab elle-même. Cette adresse est dynamique :
+# elle est résolue à chaque exécution par le nom DynDNS du pare-feu.
+# Si la résolution échoue, le bannissement continue (avertissement au journal).
+SELF_FQDN="ms.lab.local"
+SELF_IPS=$(drill "$SELF_FQDN" A 2>/dev/null | awk '$1 !~ /^;/ && $3 == "IN" && $4 == "A" {print $5}')
+if [ -z "$SELF_IPS" ]; then
+    echo "$(date) WARN: $SELF_FQDN not resolved, own public address not checked" >> "$LOG"
+else
+    for SELF_IP in $SELF_IPS; do
+        if [ "$IP" = "$SELF_IP" ]; then
+            echo "$(date) SKIP: $IP is the lab public address ($SELF_FQDN), not banning" >> "$LOG"
+            echo "OK: $IP (lab public address)"
+            exit 0
+        fi
+    done
 fi
 
 # -------------------------------------------------------
@@ -125,6 +135,22 @@ ACTION="BAN"
 if grep -q " $IP$" "$RECENT_BANS" 2>/dev/null; then
     DURATION="168h"
     ACTION="BAN RECIDIVE"
+fi
+
+# -------------------------------------------------------
+# 2a. Géolocalisation locale, seulement avant un vrai bannissement
+# -------------------------------------------------------
+# Coordonnées absentes (UTMStack v11.4 refuse de transmettre une longitude négative, contrôle #2836) :
+# recherche dans la base GeoLite2-City de CrowdSec, sur OPNsense.
+# Depuis le 25 décembre 2026, cette recherche vient après les contrôles d'exclusion :
+# une adresse interne ou ignorée n'est plus géolocalisée pour rien.
+GEO_DB="/var/db/crowdsec/data/GeoLite2-City.mmdb"
+if { [ -z "$LAT" ] || [ -z "$LON" ]; } && [ -x /usr/local/bin/mmdblookup ] && [ -r "$GEO_DB" ]; then
+    LAT=$(/usr/local/bin/mmdblookup --file "$GEO_DB" --ip "$IP" location latitude 2>/dev/null | awk '/<double>/{print $1}')
+    LON=$(/usr/local/bin/mmdblookup --file "$GEO_DB" --ip "$IP" location longitude 2>/dev/null | awk '/<double>/{print $1}')
+    echo "$LAT" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LAT=""
+    echo "$LON" | grep -Eq '^-?[0-9]+([.][0-9]+)?$' || LON=""
+    echo "$(date) GEO: $IP -> lat=$LAT lon=$LON (GeoLite2-City local)" >> "$LOG"
 fi
 
 # -------------------------------------------------------
