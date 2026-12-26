@@ -29,5 +29,7 @@ check() {
 
 check crowdsec crowdsec -x crowdsec
 check crowdsec-firewall-bouncer crowdsec_firewall -f crowdsec-firewall-bouncer
-# Suricata n'est pas relancé pendant le redémarrage nocturne
-[ -f /var/run/suricata-nightly.lock ] || check suricata suricata -x suricata
+# Suricata n'est pas relancé pendant le redémarrage nocturne. Un verrou de plus
+# de 40 minutes est abandonné (script de nuit interrompu) : il est ignoré.
+LOCK="/var/run/suricata-nightly.lock"
+[ -n "$(find "$LOCK" -mmin -40 2>/dev/null)" ] || check suricata suricata -x suricata
