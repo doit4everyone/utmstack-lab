@@ -1,0 +1,20 @@
+name: SOC Watchdog - Security Service Down on OPNsense (lab)
+dataTypes:
+  - syslog
+impact:
+  confidentiality: 2
+  integrity: 2
+  availability: 3
+category: Defense Evasion
+technique: T1562 - Impair Defenses
+adversary: origin
+references:
+  - https://attack.mitre.org/techniques/T1562/
+  - https://doit4everyone.github.io/utmstack-lab/docs/07-custom-rules.html
+description: 'Le chien de garde d''OPNsense (soc-watchdog.sh, toutes les 5 minutes) a trouvé Suricata, CrowdSec ou son module de blocage arrêté. Il tente de le relancer lui-même : DOWN signale l''arrêt, ERROR un échec de la relance. Origine : le 26 décembre 2026, ces services ont été tués par manque de mémoire et la panne est restée invisible pendant 19 heures. Next Steps: 1. Sur OPNsense, lire /var/log/soc-watchdog.log : une ligne UP indique que le service est reparti. 2. Vérifier la cause : dmesg (chercher « failed to reclaim memory »), swapinfo, journal du service. 3. Après un message ERROR, relancer le service à la main (service <nom> onestart). 4. Pour une maintenance volontaire, suspendre le chien de garde avec touch /conf/soc-watchdog.off. Note technique : cette règle ne voit pas un arrêt complet d''OPNsense ni une coupure de la remontée des journaux, puisque le message passe par ce même canal.'
+where: |-
+  contains("raw", "SOC_WATCHDOG") &&
+  !contains("raw", "SOC_WATCHDOG UP")
+afterEvents: []
+groupBy: []
+deduplicateBy: []

@@ -3,7 +3,8 @@
 # OPNsense : /conf/soc-watchdog.sh, lancé par cron toutes les 5 minutes
 #
 # Pause (maintenance) : touch /conf/soc-watchdog.off, puis rm pour reprendre.
-# Les messages partent vers UTMStack par le canal syslog de CrowdSec.
+# Les messages partent vers UTMStack par le canal syslog de CrowdSec, une fois
+# par heure au plus et par service, pour ne pas inonder les alertes.
 PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 export PATH
 LOG="/var/log/soc-watchdog.log"
@@ -13,17 +14,20 @@ LOG="/var/log/soc-watchdog.log"
 check() {
     # $1 : nom affiché, $2 : service, $3 et suivants : arguments de pgrep
     NAME=$1; SVC=$2; shift 2
-    pgrep "$@" > /dev/null && return
+    FLAG="/var/run/soc-watchdog.$NAME"
+    if pgrep "$@" > /dev/null; then rm -f "$FLAG"; return; fi
+    NOTIFY=1
+    [ -n "$(find "$FLAG" -mmin -60 2>/dev/null)" ] && NOTIFY=0 || touch "$FLAG"
     echo "$(date) DOWN: $NAME, starting" >> "$LOG"
-    logger -p local5.err -t crowdsec "SOC_WATCHDOG DOWN: $NAME"
+    [ $NOTIFY -eq 1 ] && logger -p local5.err -t crowdsec "SOC_WATCHDOG DOWN: $NAME"
     service "$SVC" onestart >> "$LOG" 2>&1
     sleep 5
     if pgrep "$@" > /dev/null; then
         echo "$(date) UP: $NAME restarted" >> "$LOG"
-        logger -p local5.notice -t crowdsec "SOC_WATCHDOG UP: $NAME restarted"
+        [ $NOTIFY -eq 1 ] && logger -p local5.notice -t crowdsec "SOC_WATCHDOG UP: $NAME restarted"
     else
         echo "$(date) ERROR: $NAME still down" >> "$LOG"
-        logger -p local5.err -t crowdsec "SOC_WATCHDOG ERROR: $NAME still down"
+        [ $NOTIFY -eq 1 ] && logger -p local5.err -t crowdsec "SOC_WATCHDOG ERROR: $NAME still down"
     fi
 }
 
