@@ -703,6 +703,8 @@ Cette phrase, ou une variante très proche, est réapparue à l'identique sur 9 
 
 Un premier réflexe a été de suspecter une troncature de la fenêtre de contexte (le symptôme documenté en section 4 de l'[annexe de déploiement](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm-deploiement.html#4-modelfiles--system-prompt-et-fenêtre-de-contexte)). Vérification faite via le champ `prompt_eval_count` retourné par Ollama : le prompt consommait 3600-3900 tokens sur les runs concernés, loin sous la limite de 8192 configurée. **Ce n'est donc pas un problème de contexte.**
 
+> ⚠️ **Correction de décembre 2026.** Cette vérification reposait sur une limite de 8192 qui n'était pas appliquée : `num_ctx` était mal placé dans la requête, et Ollama travaillait avec une fenêtre de 4096. La génération était donc bien tronquée, et les comparaisons de modèles de ce chapitre ont été faites dans ces conditions. Une fois la fenêtre portée à 16384, la recopie du rapport est devenue fidèle, mais les commentaires répétés sont restés : la fenêtre n'expliquait qu'une partie du problème.
+
 Deux corrections de prompt ont été testées avant de conclure à une limite du modèle :
 1. Une instruction de remplacement stricte des balises (*"chaque balise doit être remplacée, jamais recopiée à côté"*) : a corrigé un bug distinct (balise visible à côté du commentaire, voir section 3) mais n'a rien changé à la répétition.
 2. Une instruction anti-répétition explicite (*"ne recopie jamais un commentaire déjà écrit mot pour mot ailleurs, mentionne un élément spécifique à chaque signature"*) : testée en production, sans effet mesurable sur le comportement.

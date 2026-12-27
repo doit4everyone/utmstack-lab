@@ -243,7 +243,7 @@ Trois façons de corriger, qui peuvent se compléter :
 }
 ```
 
-> ⚠️ **Correction de décembre 2026.** Ce guide plaçait `num_ctx` à la racine de la requête, et les workflows n8n publiés font de même. L'API d'Ollama ignore ce champ à cet endroit, sans erreur ([documentation d'Ollama](https://docs.ollama.com/faq)) : dans ces workflows, la fenêtre de 8192 vient en réalité de la variable d'environnement (A). Appliquer A ou B avant d'importer les workflows.
+> ⚠️ **Correction de décembre 2026.** Ce guide plaçait `num_ctx` à la racine de la requête, et les workflows n8n publiés font de même. L'API d'Ollama ignore ce champ à cet endroit, sans erreur ([documentation d'Ollama](https://docs.ollama.com/faq)). Constaté dans le lab le 6 décembre : le journal d'Ollama (`server.log`) montrait une fenêtre de **4096**, et des rapports tronqués (`truncated = 1`). Depuis que `num_ctx` est dans `options`, la fenêtre demandée est appliquée. Vérifier la colonne `CONTEXT` de `ollama ps`, pas seulement la configuration.
 
 Vérification que le contexte étendu est bien actif :
 
