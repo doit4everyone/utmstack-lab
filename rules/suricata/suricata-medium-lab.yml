@@ -41,4 +41,6 @@ afterEvents:
     within: 15m
     count: 5
 groupBy: []
-deduplicateBy: []
+deduplicateBy:
+  - adversary.ip
+  - target.ip
