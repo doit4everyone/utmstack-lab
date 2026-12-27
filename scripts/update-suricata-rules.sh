@@ -19,6 +19,6 @@ cp /usr/local/etc/suricata/opnsense.rules/suricata.rules /usr/local/etc/suricata
 grep -q "suricata\.rules" /usr/local/etc/suricata/installed_rules.yaml || \
   echo " - suricata.rules" >> /usr/local/etc/suricata/installed_rules.yaml
 
-# Recharger Suricata
-kill -USR2 `pgrep -x suricata | head -1`
+# Pas de rechargement ici : un seul redémarrage, le lundi à 5 h, par suricata-nightly-fix.sh
+# (les rechargements à chaud cumulés ont épuisé la mémoire le 26 décembre 2026)
 echo "suricata-update done: `date`"

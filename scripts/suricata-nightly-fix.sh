@@ -1,6 +1,6 @@
 #!/bin/sh
 # suricata-nightly-fix.sh : corrections nocturnes des règles Suricata, puis un seul redémarrage
-# OPNsense : /conf/suricata-nightly-fix.sh, lancé par cron à 0 h 30
+# OPNsense : /conf/suricata-nightly-fix.sh, lancé par cron à 0 h 30, et le lundi à 5 h
 #
 # Remplace suricata-drop-fix, ciarmy-drop-fix et custom-rules-fix, qui
 # rechargeaient chacun Suricata (kill -USR2) à la même minute. Un rechargement
