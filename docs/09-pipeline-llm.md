@@ -29,6 +29,8 @@ Ce chapitre documente le projet qui a occupé la majeure partie de plusieurs ses
 
 > ℹ️ **À qui s'adresse ce chapitre.** Si tu cherches juste à déployer le pipeline chez toi, va directement à l'[annexe technique de déploiement](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm-deploiement.html). Cette page-ci raconte *pourquoi* le pipeline est construit comme il l'est : utile si tu veux comprendre les pièges avant de les reproduire, ou si tu veux adapter l'approche à ton propre contexte.
 
+> ⚠️ **Mise à jour (27 décembre 2026).** Les sections 1 à 13 racontent la construction du pipeline, sous UTMStack v11.2. Le rapport quotidien en service est la version 13, décrite en [section 14](#14-décembre-2026--le-modèle-nécrit-plus-que-la-conclusion) : le code écrit tout le rapport, le modèle seulement la conclusion.
+
 ## 📋 Table des matières
 
 1. [Pourquoi ce projet](#1-pourquoi-ce-projet)
@@ -44,6 +46,7 @@ Ce chapitre documente le projet qui a occupé la majeure partie de plusieurs ses
 11. [Supervision du pipeline : détecter la panne silencieuse](#11-supervision-du-pipeline--détecter-la-panne-silencieuse)
 12. [Limitations connues, assumées honnêtement](#12-limitations-connues-assumées-honnêtement)
 13. [Mise à jour production : bascule vers Llama 3.1 8B](#13-mise-à-jour-production--bascule-vers-llama-31-8b)
+14. [Décembre 2026 : le modèle n'écrit plus que la conclusion](#14-décembre-2026--le-modèle-nécrit-plus-que-la-conclusion)
 
 ---
 
@@ -737,6 +740,46 @@ Une recherche des nouveautés 2026 a fait ressortir deux candidats alternatifs, 
 ### Fichiers de production
 
 `utmstack-resume-quotidien-llama.json` et `utmstack-resume-a-la-demande-llama.json` remplacent les fichiers `-v12.json` (Qwen) comme référence de production : ces derniers restent publiés et documentés comme trace historique du parcours décrit dans ce chapitre, pas retirés du dépôt. Aucune configuration supplémentaire requise au-delà du changement de nom de modèle : le Modelfile de `utmstack-analyst-test` existe depuis le comparatif initial (section 3), voir l'[annexe de déploiement](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm-deploiement.html#4-modelfiles--system-prompt-et-fenêtre-de-contexte).
+
+---
+
+## 14. Décembre 2026 : le modèle n'écrit plus que la conclusion
+
+### Trois défauts découverts
+
+Une relecture du workflow et de ses rapports a montré que le pipeline décrit plus haut avait des défauts qu'aucune erreur ne signalait :
+
+- **La fenêtre de contexte était de 4096, pas de 8192.** Le paramètre était mal placé dans la requête (voir la correction en [section 13](#13-mise-à-jour-production--bascule-vers-llama-31-8b)).
+- **Seule la première adresse IP recevait les données de réputation.** Les autres étaient interrogées, puis leurs résultats perdus : le nœud « Aggregation TI » lisait `.first()` au lieu de parcourir toutes les adresses.
+- **Toutes les adresses en `172.` étaient considérées comme privées**, alors que seule la plage 172.16.0.0/12 l'est. Des adresses publiques n'étaient donc jamais vérifiées.
+
+Une fois ces points corrigés, les commentaires du modèle restaient le maillon faible. Sur un rapport réel, Qwen 2.5 14B a écrit « score maximal » pour une adresse notée 0/100, cité des listes OTX pour une adresse qui n'en avait aucune, et répété la même phrase pour neuf signatures.
+
+### Le nouveau partage des rôles
+
+| Élément du rapport | Écrit par |
+|---|---|
+| Signatures, compteurs, adresses, réputation, historique | code |
+| Niveau du score AbuseIPDB (élevé, moyen, faible, nul, liste blanche) | code |
+| Suite donnée à chaque signature : ban demandé au flow SOAR 5002, trafic interne, trafic sortant | code |
+| Machines connues du lab (inventaire statique) | code |
+| Conclusion, 2 à 4 phrases | modèle, puis contrôle par le code |
+
+Le code refuse la conclusion si elle contient un nombre, une adresse IP ou un numéro de CVE absent des données, et le signale dans le rapport. **Limite :** une affirmation fausse sans chiffre passe ce contrôle.
+
+> ℹ️ Le rapport écrit « ban demandé », et non « bannie » : le statut d'une alerte dans UTMStack ne prouve pas que l'adresse a été bloquée. Seul `/var/log/soar_ban.log`, sur OPNsense, le confirme ([chapitre 05](05-soar.md)).
+
+> ⚠️ **Conséquence sur la supervision.** Si Ollama est arrêté, le rapport part quand même, avec un avertissement à la place de la conclusion. Le heartbeat de la [section 11](#11-supervision-du-pipeline--détecter-la-panne-silencieuse) ne signale donc plus une panne d'Ollama, seulement l'absence de rapport.
+
+### Un pipeline qui déclenche ses propres alertes
+
+Modifier un workflow dans n8n depuis le poste d'administration déclenche la signature `ET WEB_SPECIFIC_APPS Node.js n8n Authenticated Workflow Expression Injection (CVE-2025-68613)` : Suricata voit passer les expressions du workflow, qui ressemblent à une injection. Avant d'écarter cette alerte, vérifier que la version de n8n est corrigée (1.120.4, 1.121.1, 1.122.0 ou plus récente).
+
+### Le fichier
+
+[`utmstack-resume-quotidien-v13.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-resume-quotidien-v13.json) : validé le 27 décembre 2026 sur UTMStack v11.4.11 et n8n 2.49.9, avec Qwen 2.5 14B et une fenêtre de 16384. L'import est décrit dans le [guide de déploiement](09-pipeline-llm-deploiement.md#8-import-des-workflows-n8n).
+
+> ⚠️ **Les autres workflows de rapport du dépôt datent de la v11.2.** Ils lisent la signature dans `lastEvent.log.*`, un champ qui n'existe plus depuis la v11.3.0 : les signatures Suricata n'apparaissent plus dans leurs rapports. Ils restent publiés pour illustrer l'histoire racontée ici.
 
 ---
 

@@ -97,7 +97,7 @@
 - **M365** : API O365 Management : Entra ID, Exchange, SharePoint, événements MDE
 - **Azure** : Event Hub (Activity Log + Event Grid) → index `v11-log-azure-*`
 - **SOC AI** : module natif UTMStack + pipeline n8n custom (Ollama local)
-- **Pipeline IA** : Ollama (Llama 3.1 8B) et n8n, tri déterministe, enrichissement AbuseIPDB/GreyNoise/OTX/ThreatFox
+- **Pipeline IA** : Ollama (Qwen 2.5 14B) et n8n, rapport écrit par le code, conclusion par le modèle, enrichissement AbuseIPDB/GreyNoise/OTX/ThreatFox
 - **Sysmon** : v15.21, schéma 4.91, méthode registre ANSSI, collecte WEF → UTMStack
 - **Règles personnalisées** : 55 règles YAML pour v11.3.0 et suivantes, 39 techniques MITRE ATT&CK
 

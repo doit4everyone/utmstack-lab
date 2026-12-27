@@ -27,7 +27,9 @@ description: "Guide de déploiement complet du pipeline SOC IA locale pour UTMSt
 
 Cette page est un guide pas-à-pas, sans le récit : si tu veux comprendre les raisons des choix d'architecture avant de déployer, lis d'abord le [chapitre principal](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm.html). Ici, l'objectif est d'aller du système vide à un pipeline fonctionnel.
 
-> ℹ️ **Modèle de production actuel : Llama 3.1 8B.** Ce guide installe les deux modèles (Qwen 2.5 14B et Llama 3.1 8B) comme dans la phase de construction du pipeline, mais depuis fin juillet 2026, le pipeline de rapport en production tourne sur **Llama 3.1 8B** (`utmstack-analyst-test`), suite à un test documenté dans le [chapitre principal, section 13](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm.html#13-mise-à-jour-production--bascule-vers-llama-31-8b). Les deux Modelfiles restent utiles : Qwen reste documenté comme référence historique et convient bien à l'usage conversationnel (section 8 du chapitre principal), Llama est recommandé pour le pipeline de rapport structuré.
+> ⚠️ **Mise à jour (27 décembre 2026).** Le rapport quotidien en service est désormais la version 13, avec Qwen 2.5 14B pour la seule conclusion : voir la [section 14 du chapitre principal](09-pipeline-llm.md#14-décembre-2026--le-modèle-nécrit-plus-que-la-conclusion). La note ci-dessous décrit la situation de juillet 2026.
+
+> ℹ️ **Modèle de production en juillet 2026 : Llama 3.1 8B.** Ce guide installe les deux modèles (Qwen 2.5 14B et Llama 3.1 8B) comme dans la phase de construction du pipeline, mais depuis fin juillet 2026, le pipeline de rapport en production tourne sur **Llama 3.1 8B** (`utmstack-analyst-test`), suite à un test documenté dans le [chapitre principal, section 13](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm.html#13-mise-à-jour-production--bascule-vers-llama-31-8b). Les deux Modelfiles restent utiles : Qwen reste documenté comme référence historique et convient bien à l'usage conversationnel (section 8 du chapitre principal), Llama est recommandé pour le pipeline de rapport structuré.
 
 ## 📋 Table des matières
 
@@ -345,7 +347,7 @@ Quatre inscriptions gratuites, aucune carte bancaire requise :
 | AlienVault OTX | [otx.alienvault.com/signup](https://otx.alienvault.com/signup) | Settings → API Integration |
 | ThreatFox (abuse.ch) | [auth.abuse.ch](https://auth.abuse.ch/) | Profil → « Auth-Key » |
 
-> ⚠️ **ThreatFox exige une clé, contrairement à ce qu'indiquait ce guide.** L'API d'abuse.ch demande depuis le 30 juin 2025 un en-tête HTTP `Auth-Key`. Les workflows n8n du dépôt ne l'envoient pas encore, et le nœud « ThreatFox Check » continue sans erreur visible quand l'appel est refusé. Après l'import, ouvrir ce nœud, activer **Send Headers** et ajouter l'en-tête `Auth-Key` avec votre clé.
+> ⚠️ **ThreatFox exige une clé, contrairement à ce qu'indiquait ce guide.** L'API d'abuse.ch demande depuis le 30 juin 2025 un en-tête HTTP `Auth-Key`. La version 13 du workflow l'envoie (remplacer `<ABUSECH_AUTH_KEY>`) et signale un échec dans le rapport. Les workflows plus anciens ne l'envoient pas, et leur nœud « ThreatFox Check » continue sans erreur visible : il faut y activer **Send Headers** et ajouter l'en-tête `Auth-Key`.
 
 > ⚠️ Quotas gratuits à surveiller : AbuseIPDB 1000 lookups/jour, GreyNoise Community ~50-100/jour. Le pipeline limite volontairement les lookups aux IP des signaux prioritaires et des signatures non classées, pas à toutes les IP du rapport, pour rester large de ces quotas.
 
@@ -373,15 +375,18 @@ Les fichiers JSON des workflows sont hébergés dans le dépôt GitHub du projet
 
 | Fichier | Rôle |
 | --- | --- |
-| [`utmstack-resume-quotidien-llama.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-resume-quotidien-llama.json) | **Rapport quotidien : production actuelle** (Llama 3.1 8B), Schedule Trigger 6h00, stockage PostgreSQL **+ notification email** |
-| [`utmstack-resume-a-la-demande-llama.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-resume-a-la-demande-llama.json) | **Génération à la demande : production actuelle** (Llama 3.1 8B), Webhook Trigger, réponse HTTP immédiate, sans email |
+| [`utmstack-resume-quotidien-v13.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-resume-quotidien-v13.json) | **Rapport quotidien en service (décembre 2026, UTMStack v11.3 et suivantes)** : le code écrit le rapport, Qwen 2.5 14B seulement la conclusion. Schedule Trigger 7h00, PostgreSQL et email |
+| [`utmstack-resume-quotidien-llama.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-resume-quotidien-llama.json) | **Rapport quotidien, UTMStack v11.2** (Llama 3.1 8B), Schedule Trigger 6h00, stockage PostgreSQL **+ notification email** |
+| [`utmstack-resume-a-la-demande-llama.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-resume-a-la-demande-llama.json) | **Génération à la demande, UTMStack v11.2** (Llama 3.1 8B), Webhook Trigger, réponse HTTP immédiate, sans email |
 | [`utmstack-resume-quotidien-v12.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-resume-quotidien-v12.json) | Rapport quotidien (Qwen 2.5 14B) : référence historique, voir [chapitre principal §13](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm.html#13-mise-à-jour-production--bascule-vers-llama-31-8b), stockage + email également |
 | [`utmstack-resume-a-la-demande-v12.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-resume-a-la-demande-v12.json) | Génération à la demande (Qwen 2.5 14B) : référence historique, sans email |
 | [`utmstack-webhook-consultation.json`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-webhook-consultation.json) | Consultation web du dernier rapport stocké (lecture seule, sans regénération) |
 
 Tous s'importent dans n8n de la même façon : **Workflows → Import from File**, sélectionner le `.json` téléchargé.
 
-> ℹ️ **Quel fichier utiliser.** Pour un nouveau déploiement, importer les fichiers `-llama.json` (production actuelle). Les fichiers `-v12.json` (Qwen) restent disponibles pour qui veut reproduire fidèlement le parcours de construction documenté dans le chapitre principal, ou pour l'usage conversationnel où Qwen reste préférable (section 8 du chapitre principal) : les deux jeux de fichiers partagent la même architecture, seul le nœud d'appel Ollama diffère (nom du modèle).
+> ⚠️ **Quel fichier utiliser.** À partir d'UTMStack v11.3, importer uniquement `utmstack-resume-quotidien-v13.json`. Les autres fichiers de rapport lisent `lastEvent.log.*`, un champ disparu en v11.3.0, et ne montrent plus les signatures Suricata. Ils restent disponibles pour un UTMStack v11.2 ou pour suivre le récit du chapitre principal.
+
+> ℹ️ **À adapter dans la version 13**, en tête du nœud `Code in JavaScript` : `ACTIFS` (les machines de votre réseau), `IP_NAT` (l'adresse WAN de votre pare-feu) et `REGLE_BAN` (le nom exact de la règle qui déclenche votre flow de bannissement). Le modèle se change dans le nœud `HTTP Request1`, champ `model` ; seul Qwen 2.5 14B a été testé avec cette version.
 
 > ⚠️ **Point de vérification obligatoire après import** : le nœud **Merge TI** doit être en mode **Append**, avec **5 entrées**, toutes câblées. C'est le point de défaillance le plus fréquent constaté lors des tests : voir le détail du piège dans le [chapitre principal](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm.html#le-piège-technique-n8n--merge-combine-vs-append). Si le mode "Combine" apparaît après import, le changer manuellement.
 
@@ -415,7 +420,7 @@ Après import, pour chaque nœud HTTP/PostgreSQL/SMTP, **recréer les credential
 ## 10. Checklist de validation avant mise en production
 
 - [ ] `ollama list` affiche bien les deux modèles créés (`utmstack-analyst-qwen` et `utmstack-analyst-test`)
-- [ ] `ollama ps` pendant un run affiche `CONTEXT: 8192` (pas 4096)
+- [ ] `ollama ps` pendant un run affiche `CONTEXT: 16384` avec la version 13, 8192 avec les précédentes (jamais 4096)
 - [ ] SearXNG répond en JSON : `curl "http://<IP>:8080/search?q=test&format=json"`
 - [ ] Open WebUI a bien "Appel de fonction" sur Déprécié pour chaque preset
 - [ ] Le nœud Merge TI est en mode Append avec 5 entrées connectées

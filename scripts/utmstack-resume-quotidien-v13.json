@@ -1,0 +1,741 @@
+{
+  "name": "UTMStack - Résumé quotidien alertes (v13 - Qwen, conclusion seule)",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://<UTMSTACK_IP>:9200/v11-alert-*/_search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"size\": 5000, \"track_total_hits\": true, \"sort\": [{\"@timestamp\": \"desc\"}], \"query\": {\"range\": {\"@timestamp\": {\"gte\": \"now-24h\"}}}, \"_source\": [\"name\", \"severityLabel\", \"statusLabel\", \"category\", \"technique\", \"adversary.ip\", \"adversary.geolocation.country\", \"target.ip\", \"lastEvent.event.alert.signature\", \"lastEvent.log.alert.signature\", \"dataSource\", \"target.host\"]}",
+        "options": {
+          "allowUnauthorizedCerts": true
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        9792,
+        4240
+      ],
+      "id": "ef9e954a-387a-43ac-8ecf-53a60f5a0563",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "<A_RECREER_DANS_VOTRE_INSTANCE_N8N>",
+          "name": "UTMStack OpenSearch"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aggregations OpenSearch : reference directe au noeud HTTP Request\nconst agg = $node[\"Reconstruire agregations\"].json.aggregations;\n\nconst TERMES_SIGNAL = [\n  \"WebShell\",\"EXPLOIT\",\"COMPROMISED\",\"MALWARE\",\"TROJAN\",\"ATTACK_RESPONSE\",\"CNC\",\n  \"Cobalt Strike\",\"Empire\",\"Remote Command Execution\",\"Suspicious String\",\"sinkhole\",\n  \"Backdoor\",\"Ransomware\",\"Shellcode\",\"Phishing\",\"Exfiltration\",\"Lateral Movement\",\n  \"Mimikatz\",\"PsExec\",\"Reverse Shell\"\n];\nconst TERMES_CONTROLE = [\n  \"ET DROP\",\"ET CINS\",\"Dshield\",\"Spamhaus\",\"Poor Reputation\",\"Block Listed\",\"DROP SYN\"\n];\nconst TERMES_BRUIT = [\n  \"ET INFO\",\"SURICATA STREAM\",\"SURICATA HTTP\",\"SURICATA TCPv4\",\"SURICATA IPv4\",\n  \"NF - Known Scanner\",\"Not Suspicious Traffic\",\"Windows Update\",\"package management\",\"GNU/Linux APT\"\n];\nconst SEUIL_RARETE = 2;\n\nfunction classer(sig) {\n  const s = sig.toLowerCase();\n  for (const t of TERMES_SIGNAL) if (s.includes(t.toLowerCase())) return {classe:\"SIGNAL\",terme:t};\n  for (const t of TERMES_BRUIT) if (s.includes(t.toLowerCase())) return {classe:\"BRUIT\",terme:t};\n  for (const t of TERMES_CONTROLE) if (s.includes(t.toLowerCase())) return {classe:\"CONTROLE\",terme:t};\n  return {classe:\"INDETERMINE\",terme:null};\n}\n\nfunction topIps(map, n) {\n  return [...map.entries()].sort((a,b) => b[1]-a[1]).slice(0,n)\n    .map(([ip,c]) => `${ip} (${c})`).join(\", \") || \"non renseignées\";\n}\n\nfunction isPrivate(ip) {\n  return ip.startsWith(\"10.\") || ip.startsWith(\"192.168.\") ||\n         /^172\\.(1[6-9]|2\\d|3[01])\\./.test(ip) || ip === \"\" || ip === \"non renseignées\";\n}\n\n// Extrait coupé à une fin de phrase, jamais au milieu d'un mot\nfunction extrait(t, max) {\n  if (t.length <= max) return t;\n  const s = t.substring(0, max);\n  const p = s.lastIndexOf(\". \");\n  return p > 80 ? s.substring(0, p + 1) : s.substring(0, s.lastIndexOf(\" \")) + \"…\";\n}\n\n// Inventaire statique du lab : à tenir à jour ici\nconst ACTIFS = {\n  \"192.168.1.203\": \"WAN d'OPNsense (adresse NAT, pas un poste)\",\n  \"192.168.1.198\": \"hôte G9\",\n  \"10.100.1.254\": \"OPNsense\",\n  \"10.100.1.150\": \"serveur UTMStack\",\n  \"10.100.1.10\": \"docker-services (n8n, Open WebUI)\",\n  \"10.100.1.16\": \"gest-srv\",\n  \"10.100.1.1\": \"DC01-MAIN-SITE\",\n  \"10.100.2.1\": \"DC01-RM\",\n  \"10.100.1.2\": \"sous-autorité de certification\",\n  \"10.100.1.153\": \"poste d'administration\"\n};\nconst IP_NAT = \"192.168.1.203\";\nconst REGLE_BAN = \"Suricata - Inbound Attack Allowed on WAN (lab)\";\n\nfunction machines(entry) {\n  const vues = [...entry.ipsSource.keys()].map(k => k.split(\" [\")[0]).concat([...entry.ipsCible.keys()]);\n  const l = [...new Set(vues)].filter(ip => ACTIFS[ip]).map(ip => `${ip} = ${ACTIFS[ip]}`);\n  return l.length ? `- Machines connues : ${l.join(\" ; \")}\\n` : \"\";\n}\n\n// Suite donnée, écrite par le code. \"Ban demandé\" et non \"bannie\" : seul soar_ban.log le prouve\nfunction suite(entry) {\n  const src = [...entry.ipsSource.keys()].map(k => k.split(\" [\")[0]);\n  if (src.length === 0) return \"aucune adresse source dans les alertes, à examiner à la main.\";\n  if (entry.regles.has(REGLE_BAN)) {\n    return \"ban de 24 h demandé par le flow SOAR 5002\" +\n      (entry.regles.size > 1 ? \" pour les alertes de la règle « Inbound Attack »\" : \"\") +\n      \". Contrôle : /var/log/soar_ban.log sur OPNsense.\";\n  }\n  if (src.includes(IP_NAT)) return \"trafic sortant du lab, vu derrière l'adresse NAT. Aucun ban. Retrouver le poste d'origine dans les journaux d'OPNsense.\";\n  if (src.every(isPrivate)) return \"trafic interne, aucun ban. À rapprocher d'une opération d'administration faite à la même heure ; sinon, à examiner.\";\n  const dejaVisees = src.filter(ip => ipsBan.has(ip));\n  if (dejaVisees.length > 0) return `pas de ban pour cette signature, mais ban déjà demandé par le flow 5002 pour une autre : ${dejaVisees.join(\", \")}.`;\n  return \"source externe, pas de ban par le flow 5002. À surveiller si l'adresse revient.\";\n}\n\n// Descriptions des regles PostgreSQL\nconst reglesRows = $input.all().map(i => i.json);\nconst descMap = new Map();\nfor (const r of reglesRows) {\n  if (r.rule_name && r.rule_description)\n    descMap.set(r.rule_name, extrait(r.rule_description, 400));\n}\n\n// Collecte avec deduplication\nconst signatureMap = new Map();\nconst troncatures = [];\nfor (const r of (agg.par_regle?.buckets || [])) {\n  const sev = r.severite?.buckets?.[0]?.key || \"?\";\n  const cat = r.categorie?.buckets?.[0]?.key || \"?\";\n  const tech = r.technique?.buckets?.[0]?.key || \"non spécifiée\";\n  const nbHorsTop = r.signatures_suricata?.sum_other_doc_count || 0;\n  if (nbHorsTop > 0) troncatures.push({ regle: r.key, nb: nbHorsTop });\n  for (const s of (r.signatures_suricata?.buckets || [])) {\n    // Alertes hors Suricata : classées par sévérité de la règle (High/Critical = signal)\n    const c = s.key.startsWith(\"[Règle] \")\n      ? (/high|critical/i.test(sev) ? {classe:\"SIGNAL\",terme:\"règle \" + sev} : {classe:\"INDETERMINE\",terme:null})\n      : classer(s.key);\n    if (!signatureMap.has(s.key)) {\n      signatureMap.set(s.key, {\n        signature: s.key, count: 0,\n        regles: new Set(), severites: new Set(),\n        categories: new Set(), techniques: new Set(),\n        ipsSource: new Map(), ipsCible: new Map(),\n        classe: c.classe, motif: c.terme\n      });\n    }\n    const entry = signatureMap.get(s.key);\n    entry.count += s.doc_count;\n    entry.regles.add(r.key);\n    entry.severites.add(sev);\n    entry.categories.add(cat);\n    entry.techniques.add(tech);\n    for (const ip of (s.ips_source?.buckets || [])) {\n      const pays = ip.pays?.buckets?.[0]?.key || \"?\";\n      const cle = `${ip.key} [${pays}]`;\n      entry.ipsSource.set(cle, (entry.ipsSource.get(cle) || 0) + ip.doc_count);\n    }\n    for (const ip of (s.ips_cible?.buckets || [])) {\n      entry.ipsCible.set(ip.key, (entry.ipsCible.get(ip.key) || 0) + ip.doc_count);\n    }\n  }\n}\n\n// Adresses visées par un ban du flow 5002, toutes signatures confondues\nconst ipsBan = new Set();\nfor (const v of signatureMap.values())\n  if (v.regles.has(REGLE_BAN) && v.regles.size === 1) for (const k of v.ipsSource.keys()) ipsBan.add(k.split(\" [\")[0]);\n\nconst signaux = [], controle = [], bruit = [], indetermine = [];\nconst detections = [], sante = [];\nconst ipsALookup = new Set();\n\n// Pour repérer les règles High qui ne contiennent que du bruit\nconst reglesClasses = new Map();\nfor (const b of (agg.par_regle?.buckets || [])) {\n  const v = { haute: /high|critical/i.test(b.severite?.buckets?.[0]?.key || \"\"), classes: new Set() };\n  for (const s of (b.signatures_suricata?.buckets || [])) v.classes.add(signatureMap.get(s.key)?.classe);\n  if ((b.signatures_suricata?.sum_other_doc_count || 0) > 0) v.classes.add(\"NON_LU\");\n  reglesClasses.set(b.key, v);\n}\n\nfor (const entry of signatureMap.values()) {\n  // Alertes hors Suricata : listées de façon déterministe, hors LLM\n  if (entry.signature.startsWith(\"[Règle] \")) {\n    const nom = entry.signature.slice(8);\n    const d = { nom, count: entry.count, severite: [...entry.severites].join(\"/\"), sources: topIps(entry.ipsSource, 5), hotes: topIps(entry.ipsCible, 3) };\n    if (nom.startsWith(\"Circuit Breaker:\")) sante.push(d); else detections.push(d);\n    continue;\n  }\n  const e = {\n    signature: entry.signature, count: entry.count,\n    regle: [...entry.regles].join(\" / \"),\n    reglesArr: [...entry.regles],\n    severite: [...entry.severites].join(\"/\"),\n    technique: [...entry.techniques].join(\"/\"),\n    srcIps: topIps(entry.ipsSource, 15),\n    dstIps: topIps(entry.ipsCible, 3),\n    rawSrcIps: [...entry.ipsSource.keys()].slice(0, 15),\n    motif: entry.motif,\n    suite: suite(entry), machines: machines(entry)\n  };\n  if (entry.classe === \"SIGNAL\") {\n    signaux.push(e);\n    for (const ipL of e.rawSrcIps) {\n      const ipOnly = ipL.split(\" [\")[0].trim();\n      if (!isPrivate(ipOnly)) ipsALookup.add(ipOnly);\n    }\n  }\n  else if (entry.classe === \"CONTROLE\") controle.push(e);\n  else if (entry.classe === \"BRUIT\") bruit.push(e);\n  else {\n    indetermine.push(e);\n    // FIX v12.1 : lookup TI aussi sur les IPs des non-classees\n    for (const ipL of e.rawSrcIps) {\n      const ipOnly = ipL.split(\" [\")[0].trim();\n      if (!isPrivate(ipOnly)) ipsALookup.add(ipOnly);\n    }\n  }\n}\n[signaux, controle, bruit, indetermine].forEach(a => a.sort((x,y) => y.count-x.count));\n\n// Squelette\nlet sq = \"# Synthèse SOC UTMStack, dernières 24h\\n\\n\";\nsq += `**Volumes.** Sévérité : ${(agg.par_severite?.buckets||[]).map(b=>`${b.key}: ${b.doc_count}`).join(\", \")}. `;\nsq += `Statut : ${(agg.par_statut?.buckets||[]).map(b=>`${b.key}: ${b.doc_count}`).join(\", \")}.\\n\\n`;\n\nif (troncatures.length > 0) {\n  const totalTronque = troncatures.reduce((a,b) => a+b.nb, 0);\n  sq += `⚠️ **AVERTISSEMENT TRONCATURE AGRÉGATION** : ${totalTronque} occurrence(s) exclue(s) du tri (paramètre size de l agrégation OpenSearch) : ${troncatures.map(t=>`${t.regle} (${t.nb})`).join(\", \")}. Ces occurrences ne sont classées dans aucune section ci-dessous.\\n\\n`;\n}\n\nsq += \"## SECTION 1 : SIGNAUX À INVESTIGUER EN PRIORITÉ\\n\\n\";\nif (signaux.length === 0) {\n  sq += \"Aucune signature de menace confirmée sur cette période.\\n\\n\";\n} else {\n  for (const e of signaux) {\n    sq += `**${e.signature}** : ${e.count} occurrence(s)\\n`;\n    sq += `- Règle(s) : ${e.regle} | sévérité ${e.severite} | ${e.technique}\\n`;\n    sq += `- IP sources principales : ${e.srcIps}\\n`;\n    sq += `- Cibles : ${e.dstIps}\\n`;\n    let desc = null;\n    for (const rn of e.reglesArr) if (descMap.has(rn)) { desc = descMap.get(rn); break; }\n    if (desc) sq += `- Procédure officielle (extrait) : ${desc}\\n`;\n    sq += `${e.machines}- Suite : ${e.suite}\\n\\n`;\n  }\n}\n\nsq += \"## SECTION 2 : SOUS CONTRÔLE\\n\\n\";\nif (controle.length === 0) {\n  sq += \"Aucun.\\n\\n\";\n} else {\n  sq += `${controle.length} signature(s), ${controle.reduce((a,b)=>a+b.count,0)} occurrence(s) :\\n`;\n  for (const e of controle) sq += `- ${e.signature} : ${e.count}\\n`;\n  sq += `- Suite : adresses connues des listes de réputation. L'action (bloquée ou non) se lit dans l'alerte.\\n\\n`;\n}\n\nsq += \"## SECTION 3 : BRUIT DE FOND\\n\\n\";\nif (bruit.length === 0) {\n  sq += \"Aucun.\\n\\n\";\n} else {\n  sq += `${bruit.length} signature(s), ${bruit.reduce((a,b)=>a+b.count,0)} occurrence(s) :\\n`;\n  for (const e of bruit) sq += `- ${e.signature} : ${e.count} (${e.regle})\\n`;\n  const fp = [...reglesClasses.entries()].filter(([, v]) => v.haute && v.classes.size === 1 && v.classes.has(\"BRUIT\")).map(([k]) => k);\n  if (fp.length > 0) sq += `- ⚠️ Règle(s) de sévérité High composée(s) uniquement de bruit, faux positif à régler : ${fp.join(\" ; \")}\\n`;\n  sq += \"\\n\";\n}\n\nsq += \"## SIGNATURES NON CLASSÉES\\n\\n\";\nif (indetermine.length === 0) {\n  sq += \"Aucune.\\n\\n\";\n} else {\n  for (const e of indetermine) {\n    const flag = e.count <= SEUIL_RARETE ? \", **RARETÉ SUSPECTE**\" : \"\";\n    sq += `**${e.signature}** : ${e.count}${flag}\\n`;\n    sq += `- IP sources : ${e.srcIps} | Cibles : ${e.dstIps}\\n`;\n    sq += `${e.machines}- Suite : ${e.suite}\\n\\n`;\n  }\n}\n\nconst nbRaretes = indetermine.filter(e => e.count <= SEUIL_RARETE).length;\nsq += \"## CONCLUSION\\n\\n\";\nif (signaux.length > 0) {\n  sq += `**${signaux.length} signal(aux) à investiguer** : ${signaux.map(e=>e.signature).join(\" ; \")}.\\n`;\n} else {\n  sq += \"Aucun signal prioritaire sur cette période.\\n\";\n}\nif (nbRaretes > 0) sq += `**${nbRaretes} rareté(s) suspecte(s)** à surveiller : ${indetermine.filter(e => e.count <= SEUIL_RARETE).map(e => e.signature).join(\" ; \")}.\\n`;\nsq += \"\\n[CONCLUSION]\\n\";\n\n// Bloc déterministe ajouté après la synthèse du LLM (Code in JavaScript1)\nconst rangSev = s => /critical/i.test(s) ? 0 : /high/i.test(s) ? 1 : /medium/i.test(s) ? 2 : 3;\ndetections.sort((a,b) => rangSev(a.severite) - rangSev(b.severite) || b.count - a.count);\nlet bloc = \"\";\nif (detections.length > 0) {\n  bloc += \"\\n\\n## AUTRES DÉTECTIONS (alertes sans signature Suricata, liste brute)\\n\\n\";\n  for (const d of detections) bloc += `- ${d.nom} : ${d.count} (${d.severite}) | source : ${d.sources} | cible ou machine : ${d.hotes}\\n`;\n}\nif (sante.length > 0) {\n  bloc += \"\\n## SANTÉ DES RÈGLES (coupures temporaires après 5 échecs d'évaluation)\\n\\n\";\n  for (const d of sante) bloc += `- ${d.nom.replace(/^Circuit Breaker:\\s*/, \"\")} : ${d.count} coupure(s)\\n`;\n}\n\nreturn [{ json: {\n  bloc_detections: bloc,\n  resume_donnees: sq,\n  ips_a_lookup: [...ipsALookup],\n  nb_signaux: signaux.length,\n  nb_raretes: nbRaretes,\n  nb_troncature: troncatures.reduce((a,b) => a+b.nb, 0)\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10224,
+        4240
+      ],
+      "id": "3616fa58-10b1-49f5-9cbe-43e6ebd77076",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://<OLLAMA_HOST_IP>:11434/api/generate",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "utmstack-analyst-qwen"
+            },
+            {
+              "name": "prompt",
+              "value": "=Voici un rapport SOC des dernières 24 h, entièrement produit par du code. Les faits, les niveaux et les suites données sont exacts.\n\nTA SEULE TÂCHE : écrire la conclusion, en 2 à 4 phrases, en français, sans titre, sans liste et sans préambule.\n\nRÈGLES :\n- Dis ce qui mérite d'être regardé en premier, et pourquoi, à partir des lignes du rapport.\n- Ne recopie pas le rapport et ne répète pas la liste des signatures.\n- N'écris aucun nombre, aucune adresse IP, aucun CVE et aucun nom de règle qui ne figure pas dans le rapport.\n- La réputation ne vaut que pour l'adresse écrite sur la ligne : n'étends jamais à plusieurs adresses ce qui est dit pour une seule.\n- Une ligne « Suite : ban de 24 h demandé » signifie que la réponse automatique est lancée : ne demande pas une investigation approfondie pour cette ligne.\n- N'affirme jamais qu'une machine est compromise et ne relie pas deux événements entre eux.\n- S'il n'y a rien d'urgent, dis-le simplement.\n\nRAPPORT :\n\n{{ $json.prompt_enrichi.replace(\"[CONCLUSION]\", \"\") }}"
+            },
+            {
+              "name": "stream",
+              "value": "={{ false }}"
+            },
+            {
+              "name": "options",
+              "value": "={{ { num_ctx: 16384 } }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        10672,
+        4240
+      ],
+      "id": "a64cdb4b-4d13-4d79-9895-8c60ddb39acc",
+      "name": "HTTP Request1",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Le rapport vient du code ; le modèle n'apporte que la conclusion, contrôlée avant insertion\nconst rapport = $node[\"Code in JavaScript2\"].json.prompt_enrichi;\nconst blocHotes = $node[\"Code in JavaScript\"].json.bloc_detections || \"\";\nconst brut = $input.first().json.response;\nlet texte = typeof brut === \"string\" ? brut.replace(/<think>[\\s\\S]*?<\\/think>/g, \"\").trim() : \"\";\ntexte = texte.replace(/^#+\\s*conclusion\\s*:?\\s*/i, \"\").trim();\n\nlet motif = null;\nif (!texte) motif = \"modèle sans réponse (Ollama arrêté ou en erreur)\";\nelse if (texte.length > 1500) motif = \"réponse trop longue\";\nelse {\n  const faits = rapport + blocHotes;\n  const cite = m => (m || []).map(x => x.replace(/[.,]+$/, \"\"));\n  const connus = new Set(cite(faits.match(/CVE-\\d{4}-\\d+|\\d+(?:[.,]\\d+)*/gi)).map(x => x.toUpperCase()));\n  const inconnus = [...new Set(cite(texte.match(/CVE-\\d{4}-\\d+|\\d+(?:[.,]\\d+)*/gi)).map(x => x.toUpperCase()))].filter(x => !connus.has(x));\n  if (inconnus.length > 0) motif = \"élément absent des données : \" + inconnus.join(\", \");\n}\n\nconst conclusion = motif ? `⚠️ Conclusion du modèle écartée : ${motif}. Le reste du rapport est complet.` : texte;\nconst synthese = rapport.replace(\"[CONCLUSION]\", () => conclusion) + blocHotes;\nreturn [{ json: { synthese, generation_complete: !motif, motif_rejet: motif, reponse_brute: brut || null, genere_le: new Date().toISOString() } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10896,
+        4240
+      ],
+      "id": "93fd17b9-6ea6-4691-886a-25be27a02673",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const synthese = $input.first().json.synthese;\nconst date = new Date().toISOString().split('T')[0];\n\nreturn [{ json: { \n  synthese: synthese,\n  date: date\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        11104,
+        4240
+      ],
+      "id": "4eeda4ac-b6a9-493b-971f-9ab7cbd84b5a",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "public",
+          "mode": "list",
+          "cachedResultName": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "resumes_soc",
+          "mode": "list",
+          "cachedResultName": "resumes_soc"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "contenu": "={{ $json.synthese }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "date_generation",
+              "displayName": "date_generation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "contenu",
+              "displayName": "contenu",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        11328,
+        4240
+      ],
+      "id": "532b2209-cb4b-4dcf-9c61-367a35639d70",
+      "name": "Insert rows in a table",
+      "credentials": {
+        "postgres": {
+          "id": "<A_RECREER_DANS_VOTRE_INSTANCE_N8N>",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DELETE FROM resumes_soc \nWHERE date_generation < NOW() - INTERVAL '365 days';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        11552,
+        4240
+      ],
+      "id": "1a20241a-149d-4a10-82ed-1bf25d79e2ae",
+      "name": "Execute a SQL query1",
+      "credentials": {
+        "postgres": {
+          "id": "<A_RECREER_DANS_VOTRE_INSTANCE_N8N>",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        9568,
+        4240
+      ],
+      "id": "6872bec8-38df-4c4c-bf28-89baab41bf9f",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT rule_name, rule_description, rule_technique\nFROM utm_correlation_rules\nWHERE rule_active = true\nAND rule_description IS NOT NULL\nORDER BY rule_name;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        10016,
+        4240
+      ],
+      "id": "a0ce9f3a-bd17-4424-b255-7bcf32787d89",
+      "name": "Execute a SQL query",
+      "credentials": {
+        "postgres": {
+          "id": "<A_RECREER_DANS_VOTRE_INSTANCE_N8N>",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Transforme la liste d'IPs en items individuels pour les lookups paralleles\nconst ips = $input.first().json.ips_a_lookup || [];\nif (ips.length === 0) {\n  return [{ json: { ip: null, aucune_ip: true } }];\n}\nreturn ips.map(ip => ({ json: { ip } }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10016,
+        4304
+      ],
+      "id": "44be48e9-ff59-42c0-a1b4-f205b3cb8e4c",
+      "name": "IPs Signaux"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.abuseipdb.com/api/v2/check?ipAddress={{ $json.ip }}&maxAgeInDays=30&verbose=false",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Key",
+              "value": "<ABUSEIPDB_KEY>"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "allowUnauthorizedCerts": false,
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        10224,
+        4112
+      ],
+      "id": "a03dfe32-1699-43d0-92f0-8f6f62e5643d",
+      "name": "AbuseIPDB Check",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.greynoise.io/v3/community/{{ $json.ip }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "<GREYNOISE_KEY>"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        10224,
+        4240
+      ],
+      "id": "f23b883e-7eb8-4039-9a46-6aa17328b4e1",
+      "name": "GreyNoise Check",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://otx.alienvault.com/api/v1/indicators/IPv4/{{ $json.ip }}/general",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-OTX-API-KEY",
+              "value": "<OTX_API_KEY>"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        10224,
+        4352
+      ],
+      "id": "227444bf-df63-4d02-8ec0-7d54fa524680",
+      "name": "OTX Check",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://threatfox-api.abuse.ch/api/v1/",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "search_ioc"
+            },
+            {
+              "name": "search_term",
+              "value": "={{ $json.ip }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Auth-Key",
+              "value": "<ABUSECH_AUTH_KEY>"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        10224,
+        4480
+      ],
+      "id": "b5e2cc32-2e3b-4aa5-a9b8-3797f273bbcb",
+      "name": "ThreatFox Check",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Agregation des 4 feeds TI + historique, pour CHAQUE IP\n// Chaque noeud de controle renvoie un item par IP, dans l'ordre de \"IPs Signaux\"\nconst ips = $('IPs Signaux').all().map(i => i.json.ip);\nconst lire = nom => { try { return $(nom).all().map(i => i.json); } catch (e) { return []; } };\nconst abuseAll = lire('AbuseIPDB Check');\nconst gnAll = lire('GreyNoise Check');\nconst otxAll = lire('OTX Check');\nconst tfAll = lire('ThreatFox Check');\nconst hist = (lire('Correlation Historique')[0] || {}).historique_enrichissements || {};\n\nconst tiMap = {};\nips.forEach((ip, i) => {\n  if (!ip) return;\n  const p = [];\n\n  const abuse = abuseAll[i];\n  if (abuse && abuse.data) {\n    const score = abuse.data.abuseConfidenceScore || 0;\n    const nb = abuse.data.totalReports || 0;\n    const niveau = abuse.data.isWhitelisted ? \"adresse en liste blanche AbuseIPDB\"\n      : score >= 75 ? \"élevé\" : score >= 25 ? \"moyen\" : score > 0 ? \"faible\" : \"nul\";\n    if (score > 0 || nb > 0) p.push(`  * ${ip} | AbuseIPDB : score ${score}/100 (${niveau}), ${nb} signalement(s)`);\n  }\n\n  const gn = gnAll[i];\n  if (gn && (gn.classification || gn.noise !== undefined || gn.riot !== undefined)) {\n    const c = gn.classification || (gn.riot ? \"trusted\" : \"unknown\");\n    p.push(`  * ${ip} | GreyNoise : ${c}${gn.name ? \", \" + gn.name : \"\"}`);\n  }\n\n  const otx = otxAll[i];\n  if (otx && otx.pulse_info && otx.pulse_info.count > 0) {\n    const noms = (otx.pulse_info.pulses || []).slice(0, 3).map(x => x.name).join(\", \");\n    p.push(`  * ${ip} | OTX : ${otx.pulse_info.count} pulse(s) : ${noms}`);\n  }\n\n  const tf = tfAll[i];\n  // La recherche ThreatFox est large (1.2.3.4 trouve aussi 1.2.3.45) : IP exacte, avec ou sans port\n  const tfOk = tf && tf.query_status === \"ok\" && Array.isArray(tf.data)\n    ? tf.data.filter(x => String(x.ioc || \"\").split(\":\")[0] === ip) : [];\n  if (tfOk.length > 0) {\n    const m = tfOk[0].malware_printable || tfOk[0].malware || \"inconnu\";\n    p.push(`  * ${ip} | ThreatFox : ${m}, confiance ${tfOk[0].confidence_level || \"?\"}%`);\n  } else if (tf && ![\"ok\", \"no_result\"].includes(tf.query_status)) {\n    p.push(`  * ${ip} | ThreatFox : contrôle en échec (clé ou service)`);\n  }\n\n  if (hist[ip]) p.push(hist[ip]);\n  if (p.length > 0) tiMap[ip] = p.join(\"\\n\");\n});\n\nreturn [{ json: { ti_enrichissements: tiMap } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10448,
+        4304
+      ],
+      "id": "5f20094b-6efa-4f26-8afd-146af8481900",
+      "name": "Aggregation TI"
+    },
+    {
+      "parameters": {
+        "jsCode": "const squelette = $node[\"Code in JavaScript\"].json.resume_donnees;\nconst nbSignaux = $node[\"Code in JavaScript\"].json.nb_signaux;\nconst nbRaretes = $node[\"Code in JavaScript\"].json.nb_raretes;\n\n// Fusionner tous les enrichissements TI recus\nconst tiMap = {};\nfor (const item of $input.all()) {\n  if (item.json && item.json.ti_enrichissements) {\n    Object.assign(tiMap, item.json.ti_enrichissements);\n  }\n}\n\n// Injection APRES la ligne \"- IP sources principales : ...\"\n// Format : nouvelle ligne indentee avec les donnees TI\nlet squeletteTI = squelette;\nfor (const [ip, ti] of Object.entries(tiMap)) {\n  if (!ti || ti.trim() === \"\") continue;\n  // Cherche la ligne contenant cette IP exacte et ajoute le bloc TI dessous\n  const ipEscape = ip.replace(/\\./g, '\\\\.').replace(/\\[/g, '\\\\[').replace(/\\]/g, '\\\\]');\n  // Match la ligne \"- IP sources principales : ... X.X.X.X ...\"\n  // ou \"- IP sources : ... X.X.X.X ...\"\n  const regex = new RegExp(`(- IP (?:sources principales|sources) : [^\\\\n]*(?<![\\\\d.])${ipEscape}(?![\\\\d.])[^\\\\n]*)\\\\n`, 'g');\n  squeletteTI = squeletteTI.replace(regex, (m, ligne) => `${ligne}\\n${ti}\\n`);\n}\n\nreturn [{ json: { prompt_enrichi: squeletteTI, nb_signaux: nbSignaux, nb_raretes: nbRaretes } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10656,
+        4512
+      ],
+      "id": "d04eab5f-a305-4c40-b8a5-9eec483e8ade",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "numberInputs": 5
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.1,
+      "position": [
+        10336,
+        4304
+      ],
+      "id": "b8e32dbd-0df7-42aa-a4b0-b2b006b803c8",
+      "name": "Merge TI"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT date_generation, contenu FROM resumes_soc WHERE date_generation >= NOW() - INTERVAL '30 days' ORDER BY date_generation DESC LIMIT 60;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        10224,
+        4624
+      ],
+      "id": "b7c4e6df-11eb-4e20-8b47-48d2106af137",
+      "name": "Historique SOC (30j)",
+      "credentials": {
+        "postgres": {
+          "id": "<A_RECREER_DANS_VOTRE_INSTANCE_N8N>",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Corrélation temporelle : cette IP est-elle apparue dans des rapports precedents (30j) ?\nconst ips = $('IPs Signaux').all().map(i => i.json.ip).filter(Boolean);\nconst rapports = $input.all().map(i => i.json).filter(r => r.contenu);\n\nfunction joursDepuis(dateStr) {\n  const d = new Date(dateStr);\n  const now = new Date();\n  return Math.floor((now - d) / (1000 * 60 * 60 * 24));\n}\n\nconst correlations = {};\nfor (const ip of ips) {\n  const occurrences = rapports.filter(r => new RegExp('(?<![\\\\d.])' + ip.replace(/\\./g, '\\\\.') + '(?![\\\\d.])').test(r.contenu));\n  if (occurrences.length === 0) continue;\n  const jours = [...new Set(occurrences.map(r => joursDepuis(r.date_generation)).filter(j => j >= 1))]; // exclure le jour meme\n  if (jours.length === 0) continue;\n  const texte = `  * ${ip} | Historique : apparue sur ${jours.length} jour(s) précédent(s) en 30 jours (il y a ${jours.slice(0,5).join(\", \")} jour(s)), pattern potentiellement récurrent à surveiller.`;\n  correlations[ip] = texte;\n}\n\nreturn [{ json: { historique_enrichissements: correlations } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10448,
+        4624
+      ],
+      "id": "db6a93d9-ce5c-45ac-855a-286b4e80b7aa",
+      "name": "Correlation Historique"
+    },
+    {
+      "parameters": {
+        "fromEmail": "<SMTP_USER>",
+        "toEmail": "<EMAIL_DESTINATAIRE>",
+        "subject": "=🛡️ Rapport SOC UTMStack (Qwen), {{ $json.date }}",
+        "emailFormat": "text",
+        "text": "={{ $json.synthese }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        11344,
+        4176
+      ],
+      "id": "b9669c9b-f01b-4279-ba5f-e0ac85e9bdd8",
+      "name": "Send Email Rapport SOC",
+      "credentials": {
+        "smtp": {
+          "id": "<A_RECREER_DANS_VOTRE_INSTANCE_N8N>",
+          "name": "SMTP UTMStack Notifications"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reconstruit la structure \"aggregations\" a partir des alertes brutes.\n// Necessaire depuis UTMStack v11.3.0 : \"event\" est un flat_object, les\n// agregations sur lastEvent.event.* ne fonctionnent plus.\nconst r = $input.first().json;\nconst body = typeof r.body === 'string' ? JSON.parse(r.body) : (r.body || r);\n\nif (body._shards && body._shards.failed > 0) {\n  throw new Error('OpenSearch : ' + body._shards.failed + ' shard(s) en echec, rapport annule');\n}\nif (!body.hits) throw new Error('OpenSearch : reponse sans hits, rapport annule');\n\nconst total = body.hits.total && typeof body.hits.total === 'object' ? body.hits.total.value : body.hits.total;\nconst docs = body.hits.hits.map(h => h._source || {});\nif (total > docs.length) {\n  throw new Error('OpenSearch : ' + total + ' alertes, seulement ' + docs.length + ' lues, rapport annule');\n}\n\nconst count = (arr, f) => {\n  const m = new Map();\n  for (const d of arr) {\n    const k = f(d);\n    if (k === undefined || k === null || k === '') continue;\n    m.set(k, (m.get(k) || 0) + 1);\n  }\n  return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([key, doc_count]) => ({ key, doc_count }));\n};\n\nconst sig = d => {\n  const s = d.lastEvent?.event?.alert?.signature ?? d.lastEvent?.log?.alert?.signature;\n  if (typeof s !== 'string' || !s) return '[Règle] ' + (d.name || '(sans nom)');\n  const p = 'ET CINS Active Threat Intelligence Poor Reputation IP group';\n  if (s.startsWith(p)) return p + ' *';\n  return s.replace(/^(ETN AGGRESSIVE IPs) Group \\d+$/, '$1 (tous groupes)');\n};\nconst nom = d => d.name || '(sans nom)';\n\nconst parRegle = count(docs, nom).map(b => {\n  const sub = docs.filter(d => nom(d) === b.key);\n  const sigs = count(sub, sig);\n  const top = sigs.slice(0, 25);\n  const horsTop = sigs.slice(25).reduce((a, s) => a + s.doc_count, 0);\n  return {\n    key: b.key,\n    doc_count: b.doc_count,\n    severite:  { buckets: count(sub, d => d.severityLabel).slice(0, 1) },\n    categorie: { buckets: count(sub, d => d.category).slice(0, 1) },\n    technique: { buckets: count(sub, d => d.technique).slice(0, 1) },\n    signatures_suricata: {\n      sum_other_doc_count: horsTop,\n      buckets: top.map(s => {\n        const ss = sub.filter(d => sig(d) === s.key);\n        return {\n          key: s.key,\n          doc_count: s.doc_count,\n          ips_source: { buckets: count(ss, d => d.adversary?.ip).slice(0, 15).map(i => ({\n            ...i,\n            pays: { buckets: count(ss.filter(d => d.adversary?.ip === i.key), d => d.adversary?.geolocation?.country || '?').slice(0, 1) }\n          })) },\n          ips_cible: { buckets: count(ss, d => d.target?.ip || d.target?.host || d.dataSource).slice(0, 3) }\n        };\n      })\n    }\n  };\n});\n\nreturn [{ json: {\n  hits: { total: { value: total } },\n  aggregations: {\n    par_severite:  { buckets: count(docs, d => d.severityLabel) },\n    par_statut:    { buckets: count(docs, d => d.statusLabel) },\n    par_categorie: { buckets: count(docs, d => d.category).slice(0, 15) },\n    par_regle:     { buckets: parRegle }\n  }\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9904,
+        4416
+      ],
+      "id": "403995bc-ce48-4738-b100-76ca9d01ad61",
+      "name": "Reconstruire agregations"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Reconstruire agregations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "IPs Signaux",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript3": {
+      "main": [
+        [
+          {
+            "node": "Insert rows in a table",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Email Rapport SOC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert rows in a table": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IPs Signaux": {
+      "main": [
+        [
+          {
+            "node": "AbuseIPDB Check",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "GreyNoise Check",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "OTX Check",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "ThreatFox Check",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Historique SOC (30j)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AbuseIPDB Check": {
+      "main": [
+        [
+          {
+            "node": "Merge TI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GreyNoise Check": {
+      "main": [
+        [
+          {
+            "node": "Merge TI",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "OTX Check": {
+      "main": [
+        [
+          {
+            "node": "Merge TI",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "ThreatFox Check": {
+      "main": [
+        [
+          {
+            "node": "Merge TI",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Aggregation TI": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge TI": {
+      "main": [
+        [
+          {
+            "node": "Aggregation TI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Historique SOC (30j)": {
+      "main": [
+        [
+          {
+            "node": "Correlation Historique",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correlation Historique": {
+      "main": [
+        [
+          {
+            "node": "Merge TI",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Reconstruire agregations": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}

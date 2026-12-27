@@ -40,5 +40,6 @@ Ces scripts lisent les identifiants OpenSearch dans `/root/.os.curl` (`chmod 600
 
 | Fichier | Rôle | Chapitre |
 |---|---|---|
-| `utmstack-resume-*.json`, [`utmstack-webhook-consultation.json`](utmstack-webhook-consultation.json) | Workflows n8n | [09](../docs/09-pipeline-llm-deploiement.md) |
+| [`utmstack-resume-quotidien-v13.json`](utmstack-resume-quotidien-v13.json) | Rapport quotidien en service (UTMStack v11.3 et suivantes) | [09](../docs/09-pipeline-llm.md) |
+| autres `utmstack-resume-*.json` (UTMStack v11.2, historiques), [`utmstack-webhook-consultation.json`](utmstack-webhook-consultation.json) | Workflows n8n | [09](../docs/09-pipeline-llm-deploiement.md) |
 | `soc-pipeline-heartbeat.*`, [`install-heartbeat.sh`](install-heartbeat.sh) | Supervision du pipeline (systemd) | [09](../docs/09-pipeline-llm-deploiement.md) |

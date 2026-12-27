@@ -191,7 +191,7 @@ Le blocage des scanners peut-il se reproduire sur un pare-feu propriétaire ? Co
 - **M365** : intégration API O365 Management, Entra ID, Exchange, SharePoint, MDE endpoint events
 - **Azure** : Event Hub (Activity Log + Event Grid) → index `v11-log-azure-*`
 - **SOC AI** : module natif UTMStack (Mistral/OpenAI/Custom) + pipeline n8n custom (Ollama local)
-- **Pipeline IA** : Ollama (Llama 3.1 8B / Qwen 2.5 14B) + n8n, tri déterministe, enrichissement AbuseIPDB/GreyNoise/OTX/ThreatFox, heartbeat de supervision → alerte SIEM native
+- **Pipeline IA** : Ollama (Qwen 2.5 14B) + n8n, rapport écrit par le code, conclusion par le modèle, enrichissement AbuseIPDB/GreyNoise/OTX/ThreatFox, heartbeat de supervision → alerte SIEM native
 - **Sysmon** : v15.21 schéma 4.91, deux configs XML (postes/DC), méthode registre ANSSI, collecte WEF → ForwardedEvents → UTMStack
 - **Règles personnalisées** : 55 règles de corrélation YAML pour UTMStack v11.3.0 et suivantes (séries W, WD, S, L, M, A, SOAR et clones de règles natives), 39 techniques MITRE ATT&CK : [bibliothèque sur GitHub](https://github.com/doit4everyone/utmstack-lab/tree/main/rules)
 
