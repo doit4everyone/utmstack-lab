@@ -27,6 +27,8 @@ lang: fr
 
 > [← Retour à l'index](../)
 
+> ⚠️ **Mise à jour du 27 décembre 2026.** Les trois tâches de 0 h 30 qui rechargeaient chacune Suricata (`kill -USR2`) sont remplacées par un seul script et un seul redémarrage, après un incident qui a privé le lab de détection pendant 19 heures. La règle à retenir est à la [Partie 7](#partie-7--un-seul-redémarrage-nocturne-et-un-chien-de-garde) : **après une modification de règles, on redémarre Suricata, on ne le recharge pas à chaud.**
+
 ---
 
 ## ⚠️ Prérequis critique : HOME_NET doit inclure le réseau WAN
@@ -149,7 +151,7 @@ suricata-update \
 
 cp /usr/local/etc/suricata/opnsense.rules/suricata.rules /usr/local/etc/suricata/rules/suricata.rules
 echo " - suricata.rules" >> /usr/local/etc/suricata/installed_rules.yaml
-kill -USR2 `pgrep -x suricata | head -1`
+service suricata restart
 ```
 
 > ⚠️ **Copie dans `rules/` indispensable (décembre 2026) :** à chaque installation de règles (démarrage, « Apply » dans l'interface, mise à jour), OPNsense recopie tous les fichiers de son dossier source `/usr/local/etc/suricata/rules/` vers `opnsense.rules/`. Dans ce lab, une ancienne copie non filtrée de `suricata.rules` (juin 2026) s'y trouvait : elle écrasait le résultat de suricata-update à chaque démarrage et annulait `disable.conf` (règles exclues revenues, erreurs DNP3, 412 règles obsolètes rechargées). Copier le résultat filtré dans `rules/` garantit qu'OPNsense recopie la bonne version. Pour vérifier après un redémarrage ou un Apply, une règle exclue doit rester commentée dans les deux fichiers :
@@ -166,36 +168,21 @@ kill -USR2 `pgrep -x suricata | head -1`
 
 ### Script de mise à jour
 
-```bash
-nano /usr/local/bin/update-suricata-rules.sh
-```
+Le script est dans le dépôt : [`scripts/update-suricata-rules.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/update-suricata-rules.sh). Il met à jour les sources, applique `disable.conf`, copie le résultat dans le dossier source d'OPNsense et vérifie `installed_rules.yaml`.
 
 ```sh
-#!/bin/sh
-# Mise à jour hebdomadaire des règles suricata-update (cron : lundi 03:00)
-/usr/local/bin/suricata-update update-sources
-/usr/local/bin/suricata-update \
-  --disable-conf /var/lib/suricata/update/disable.conf \
-  -o /usr/local/etc/suricata/opnsense.rules \
-  --no-test
-# Copie dans le dossier source d'OPNsense, recopié vers opnsense.rules/ à chaque installation
-cp /usr/local/etc/suricata/opnsense.rules/suricata.rules /usr/local/etc/suricata/rules/suricata.rules
-
-grep -q "suricata\.rules" /usr/local/etc/suricata/installed_rules.yaml || \
-  echo " - suricata.rules" >> /usr/local/etc/suricata/installed_rules.yaml
-
-kill -USR2 `pgrep -x suricata | head -1`
-echo "suricata-update done: `date`"
+fetch -o /conf/update-suricata-rules.sh https://raw.githubusercontent.com/doit4everyone/utmstack-lab/main/scripts/update-suricata-rules.sh
+cp /conf/update-suricata-rules.sh /usr/local/bin/ && chmod +x /usr/local/bin/update-suricata-rules.sh
+cp /var/lib/suricata/update/disable.conf /conf/suricata-update-disable.conf
 ```
 
-```bash
-chmod +x /usr/local/bin/update-suricata-rules.sh
-```
+Il ne recharge plus Suricata : les nouvelles règles sont prises en compte au redémarrage du lundi à 5 h (Partie 7).
 
 ### Cron : lundi 3h
 
+Dans `/etc/cron.d/suricata-update`, avec une copie dans `/conf/suricata-update` :
+
 ```
-# /etc/cron.d/suricata-update
 0	3	*	*	1	root	/usr/local/bin/update-suricata-rules.sh >> /var/log/suricata-update.log 2>&1
 ```
 
@@ -237,80 +224,21 @@ En mode `alert` + SOAR, le scanner reçoit une réponse avant le ban → il sait
 - `5017877` : PCRE invalide (`\m` non supporté par pcre2)
 - `5050006` : sticky buffer incompatible
 
+**SID remplacé par une règle locale :** `5018812` (« Exe file masquerading using Right-to-Left Override »). Elle cherche, n'importe où dans une réponse HTTP, le texte « This program cannot be run in DOS mode » écrit à l'envers. Dans le lab, elle a produit 501 alertes en 7 jours, toutes sur des téléchargements de Windows Update. Le script l'écarte, et la règle locale `1000047` de `custom.rules` la remplace : même condition, avec `flowbits:isnotset,ET.INFO.WindowsUpdate;` en plus.
+
 ### Script de mise à jour
 
-```bash
-nano /usr/local/bin/update-nf-rules.sh
-```
+Le script est dans le dépôt : [`scripts/update-nf-rules.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/update-nf-rules.sh). Il télécharge les trois archives, affiche leur empreinte SHA1, applique les conversions ci-dessus, passe NF-Scanners en `drop`, exclut le WAN d'OPNsense de la règle NGROK (voir la Partie 3), puis garde une copie dans `/conf/`.
 
 ```sh
-#!/bin/sh
-TMPDIR="/tmp/nf-rules"
-RULES_DIR="/usr/local/etc/suricata/opnsense.rules"
-CONF_DIR="/conf"
-INSTALLED="/usr/local/etc/suricata/installed_rules.yaml"
-
-mkdir -p "$TMPDIR"
-
-fetch -qo "$TMPDIR/NF-Scanners.zip" "https://networkforensic.dk/SNORT/NF-Scanners.zip"
-fetch -qo "$TMPDIR/NF-local.zip"    "https://networkforensic.dk/SNORT/NF-local.zip"
-fetch -qo "$TMPDIR/NF-Suricata.zip" "https://networkforensic.dk/SNORT/NF-Suricata.zip"
-
-echo "SHA1 NF-Scanners : $(sha1 -q $TMPDIR/NF-Scanners.zip)"
-echo "SHA1 NF-local    : $(sha1 -q $TMPDIR/NF-local.zip)"
-echo "SHA1 NF-Suricata : $(sha1 -q $TMPDIR/NF-Suricata.zip)"
-
-unzip -o "$TMPDIR/NF-Scanners.zip" -d "$TMPDIR"
-unzip -o "$TMPDIR/NF-local.zip"    -d "$TMPDIR"
-unzip -o "$TMPDIR/NF-Suricata.zip" -d "$TMPDIR"
-
-# NF-Scanners : flow Snort→Suricata + alert→drop (scanners connus)
-sed -e 's/flow:to_server,established/flow:established,to_server/g' \
-    -e 's/flow:from_server,established/flow:established,from_server/g' \
-    -e 's/flow:from_client,established/flow:established,to_server/g' \
-    -e 's/flow:established, to_server/flow:established,to_server/g' \
-    -e 's/flow:established, from_server/flow:established,from_server/g' \
-    -e 's/^alert/drop/' \
-    "$TMPDIR/NF-Scanners.rules" > "$RULES_DIR/NF-Scanners.rules"
-
-# NF-local : flow + corrections Suricata 8.x (garder alert)
-sed -e 's/flow:to_server,established/flow:established,to_server/g' \
-    -e 's/flow:from_server,established/flow:established,from_server/g' \
-    -e 's/flow:from_client,established/flow:established,to_server/g' \
-    -e 's/flow:established, to_server/flow:established,to_server/g' \
-    -e 's/flow:established, from_server/flow:established,from_server/g' \
-    -e 's/;;/;/g' \
-    -e 's/flowbits:noalert/noalert/g' \
-    -e 's/dsize:\([0-9]*<>[0-9]*\) content:/dsize:\1; content:/g' \
-    "$TMPDIR/NF-local.rules" | \
-grep -v "sid:5017877\|sid:5050006" > "$RULES_DIR/NF-local.rules"
-
-# NF-Suricata : natif, copie directe
-cp "$TMPDIR/NF-Suricata.rules" "$RULES_DIR/NF-Suricata.rules"
-
-# Persistance
-cp "$RULES_DIR/NF-Scanners.rules" "$CONF_DIR/"
-cp "$RULES_DIR/NF-local.rules"    "$CONF_DIR/"
-cp "$RULES_DIR/NF-Suricata.rules" "$CONF_DIR/"
-
-# Ajouter à installed_rules.yaml si absent
-grep -q "NF-Scanners" "$INSTALLED" || echo " - NF-Scanners.rules" >> "$INSTALLED"
-grep -q "NF-local"    "$INSTALLED" || echo " - NF-local.rules"    >> "$INSTALLED"
-grep -q "NF-Suricata" "$INSTALLED" || echo " - NF-Suricata.rules" >> "$INSTALLED"
-
-kill -USR2 `pgrep -x suricata | head -1`
-
-echo "Done : $(date)"
-echo "NF-Scanners (drop)  : $(grep -c '^drop'  $RULES_DIR/NF-Scanners.rules) règles"
-echo "NF-local (alert)    : $(grep -c '^alert' $RULES_DIR/NF-local.rules) règles"
-echo "NF-Suricata (drop)  : $(grep -c '^drop'  $RULES_DIR/NF-Suricata.rules) règles"
-
-rm -rf "$TMPDIR"
+fetch -o /conf/update-nf-rules.sh https://raw.githubusercontent.com/doit4everyone/utmstack-lab/main/scripts/update-nf-rules.sh
+cp /conf/update-nf-rules.sh /usr/local/bin/ && chmod +x /usr/local/bin/update-nf-rules.sh
+/usr/local/bin/update-nf-rules.sh
 ```
 
-```bash
-chmod +x /usr/local/bin/update-nf-rules.sh
-```
+L'adresse WAN `192.168.1.203` est à remplacer dans le script avant le premier lancement.
+
+> ℹ️ C'est le seul script qui recharge encore Suricata à chaud, parce qu'il est aussi lancé hors planning quand OPNsense efface les fichiers NF (voir [Persistance : Problème connu](#persistance--problème-connu)). Le redémarrage du lundi à 5 h libère ensuite la mémoire.
 
 ### Cron : lundi 4h (décalé de suricata-update)
 
@@ -333,30 +261,18 @@ OPNsense exécute au démarrage tous les scripts présents dans `/usr/local/etc/
 nano /usr/local/etc/rc.syshook.d/start/98-soar-ban
 ```
 
-Contenu complet actuel du hook :
+Le hook complet, consolidé, est dans le dépôt : [`configs/opnsense/98-soar-ban`](https://github.com/doit4everyone/utmstack-lab/blob/main/configs/opnsense/98-soar-ban). Il restaure depuis `/conf/` :
 
-```sh
-#!/bin/sh
-# Hook de boot OPNsense : restaure configurations SOAR + Suricata
-cp /conf/soar_ban.sh /usr/local/bin/soar_ban.sh
-chmod +x /usr/local/bin/soar_ban.sh
-# Restaurer suricata-update si OPNsense a régénéré installed_rules.yaml
-grep -q "suricata\.rules" /usr/local/etc/suricata/installed_rules.yaml || \
-  echo " - suricata.rules" >> /usr/local/etc/suricata/installed_rules.yaml
-# Restaurer les règles NF après mise à jour OPNsense
-cp /conf/NF-Scanners.rules /usr/local/etc/suricata/opnsense.rules/
-cp /conf/NF-local.rules    /usr/local/etc/suricata/opnsense.rules/
-cp /conf/NF-Suricata.rules /usr/local/etc/suricata/opnsense.rules/
-grep -q "NF-Scanners" /usr/local/etc/suricata/installed_rules.yaml || echo " - NF-Scanners.rules" >> /usr/local/etc/suricata/installed_rules.yaml
-grep -q "NF-local"    /usr/local/etc/suricata/installed_rules.yaml || echo " - NF-local.rules"    >> /usr/local/etc/suricata/installed_rules.yaml
-grep -q "NF-Suricata" /usr/local/etc/suricata/installed_rules.yaml || echo " - NF-Suricata.rules" >> /usr/local/etc/suricata/installed_rules.yaml
-# Restaurer suricata.yaml si threshold-file absent
-grep -q "threshold-file" /usr/local/etc/suricata/suricata.yaml || \
-  cp /conf/suricata.yaml /usr/local/etc/suricata/suricata.yaml
-# Restaurer cron Spamhaus DROP
-cp /conf/suricata-drop-fix /etc/cron.d/suricata-drop-fix
-exit 0
-```
+| Élément | Fichiers dans `/conf/` |
+|---|---|
+| Script du SOAR ([chapitre 05](05-soar.md)) | `soar_ban.sh` |
+| suricata-update : script, cron, exclusions | `update-suricata-rules.sh`, `suricata-update`, `suricata-update-disable.conf` |
+| Règles NF | `NF-Scanners.rules`, `NF-local.rules`, `NF-Suricata.rules` |
+| Suppressions et `suricata.yaml` (Partie 3) | `threshold.config`, `suricata.yaml` |
+| Règles locales (Partie 6 et [chapitre 12](12-scanners-internet.html)) | `custom.rules`, `custom-rules-fix.sh`, `modat-rule-update*`, `binaryedge-rule-update*` |
+| Redémarrage nocturne et chien de garde (Partie 7) | `suricata-drop-fix` |
+
+> ⚠️ Retirez du hook les lignes dont vous n'avez pas le fichier dans `/conf/`.
 
 ```bash
 chmod +x /usr/local/etc/rc.syshook.d/start/98-soar-ban
@@ -382,8 +298,6 @@ sh -n /usr/local/etc/rc.syshook.d/start/98-soar-ban  # syntaxe OK si aucune sort
 sh /usr/local/etc/rc.syshook.d/start/98-soar-ban      # test d'exécution manuelle
 ```
 
-> ℹ️ Le contenu complet du hook est centralisé dans la section **Partie 3 → Persistance après mises à jour OPNsense : mécanisme syshook** ci-dessous.
-
 ---
 
 ## Partie 3 : Réduction du bruit avec threshold.config
@@ -394,7 +308,7 @@ OPNsense ne configure pas `threshold.config` par défaut. Le fichier n'est pas r
 
 Sans ce mécanisme, certaines signatures légitimes mais très répétitives (Mirai botnet, wget injection par le même bot, anomalies TCP) génèrent des dizaines d'alertes par heure sans valeur ajoutée.
 
-> ⚠️ `threshold.config` se charge **uniquement au démarrage de Suricata** : un `kill -USR2` (rechargement des règles) ne le relit pas. Toute modification nécessite `service suricata restart`.
+> ⚠️ `threshold.config` se charge **uniquement au démarrage de Suricata** : un `kill -USR2` (rechargement des règles) ne le relit pas. Toute modification nécessite `service suricata restart`. Garder une copie dans `/conf/threshold.config`, restaurée au démarrage par le hook.
 
 ### Création du fichier threshold.config
 
@@ -500,33 +414,16 @@ Puis restart (obligatoire : `kill -USR2` ne recharge pas threshold.config) :
 service suricata restart
 ```
 
-### Persistance : OPNsense peut régénérer suricata.yaml
+### Persistance : OPNsense régénère suricata.yaml
 
-OPNsense régénère `suricata.yaml` lors des mises à jour système ou d'une réinstallation du package Suricata : la directive `threshold-file` est alors perdue.
-
-**Solution : ajouter le contrôle dans le hook de boot `98-soar-ban`**
-
-Ajouter dans `/usr/local/etc/rc.syshook.d/start/98-soar-ban` :
-
-```sh
-# Vérifier que threshold.config est référencé dans suricata.yaml
-grep -q "threshold-file" /usr/local/etc/suricata/suricata.yaml || \
-  sed -i '' 's|classification-file: /usr/local/etc/suricata/classification.config|classification-file: /usr/local/etc/suricata/classification.config\nthreshold-file: /usr/local/etc/suricata/threshold.config|' \
-  /usr/local/etc/suricata/suricata.yaml
-```
-
-Ce bloc vérifie la présence de `threshold-file` à chaque boot et la réinsère si manquante. `threshold.config` lui-même ne risque pas d'être effacé car il ne fait pas partie des fichiers gérés par OPNsense.
-
-### Persistance suricata.yaml : approche cp
-
-OPNsense régénère `suricata.yaml` régulièrement et supprime la directive `threshold-file`. L'approche la plus fiable est de sauvegarder le fichier complet :
+OPNsense régénère `suricata.yaml` lors des mises à jour et des changements de réglages, et supprime alors la directive `threshold-file`. L'approche la plus fiable est de sauvegarder le fichier complet :
 
 ```bash
 # Après avoir configuré threshold-file manuellement
 cp /usr/local/etc/suricata/suricata.yaml /conf/suricata.yaml
 ```
 
-Dans le hook `98-soar-ban` :
+Le hook `98-soar-ban` le restaure au démarrage si la directive manque :
 
 ```sh
 # Restaurer suricata.yaml si threshold-file absent
@@ -534,53 +431,32 @@ grep -q "threshold-file" /usr/local/etc/suricata/suricata.yaml || \
   cp /conf/suricata.yaml /usr/local/etc/suricata/suricata.yaml
 ```
 
-> ⚠️ Si tu modifies des réglages Suricata via l'interface OPNsense, pense à refaire `cp /usr/local/etc/suricata/suricata.yaml /conf/suricata.yaml` pour mettre à jour le backup.
+> ⚠️ Après tout changement de réglages Suricata dans l'interface, vérifier que `threshold-file` est toujours présent, puis refaire `cp /usr/local/etc/suricata/suricata.yaml /conf/suricata.yaml`. Sinon, le hook restaurerait une ancienne configuration.
 
 ---
 
 ## Partie 4 : Spamhaus DROP en mode drop
 
-> ℹ️ **Vérification 2026-06-30** : Contrôle de l'état réel, avec une nuance importante entre les deux flux regroupés sous ce titre :
->
-> - **Spamhaus** (règles `ET DROP Spamhaus...`, dans `drop.rules`) : 0 ligne `alert` restante ce matin-là. Ce résultat ne prouve **pas** une livraison native en `drop` par ET : il confirme que le mécanisme ci-dessous, déployé depuis le 2026-06-10/11 (cron `suricata-drop-fix`, 00:30 quotidien), fonctionne correctement : le téléchargement nocturne OPNsense (00:00) régénère `drop.rules` en `alert`, et le cron de 00:30 reconvertit avant toute vérification matinale. La procédure ci-dessous reste donc nécessaire et active pour Spamhaus.
-> - **Dshield** (règles `ET DROP Dshield...`, sid 2402000+) : vit en réalité dans un fichier séparé, **`dshield.rules`**, non couvert par le cron `suricata-drop-fix` (qui ne cible que `drop.rules`). Vérifié déjà en `drop ip [...]` directement à la source, sans aucune action de notre part. Pour ce flux précis, la livraison native en `drop` par ET est confirmée : aucune action requise.
+> ℹ️ Deux flux sont souvent confondus sous ce titre. **Spamhaus** (`ET DROP Spamhaus…`, fichier `drop.rules`) est livré en `alert` : la conversion ci-dessous est nécessaire. **Dshield** (`ET DROP Dshield…`, sid 2402000, fichier `dshield.rules`) est déjà livré en `drop` : rien à faire.
 
 ### Problème
 
-Les règles ET DROP (Spamhaus, Dshield) sont en mode `alert` par défaut. Les IPs les plus dangereuses d'Internet passent le firewall : elles sont détectées mais **pas bloquées**.
+Les règles ET DROP de Spamhaus sont en mode `alert` par défaut. Les IPs les plus dangereuses d'Internet passent le firewall : elles sont détectées mais **pas bloquées**.
 
-### Fix : sed + rechargement à chaud
+### Correction
 
 ```bash
 sed -i '' 's/^alert/drop/' /usr/local/etc/suricata/opnsense.rules/drop.rules
-kill -USR2 `pgrep -x suricata`
+service suricata restart
 
 # Vérifier
 grep -c "^drop" /usr/local/etc/suricata/opnsense.rules/drop.rules
 grep -c "^alert" /usr/local/etc/suricata/opnsense.rules/drop.rules
 ```
 
-### Persistance : cron quotidien
+### Persistance
 
-Le download nocturne des règles (00:00) régénère `drop.rules` en mode `alert`. Un cron à 00:30 corrige automatiquement :
-
-```bash
-nano /etc/cron.d/suricata-drop-fix
-```
-
-```
-30 0 * * * root sed -i '' 's/^alert/drop/' /usr/local/etc/suricata/opnsense.rules/drop.rules && kill -USR2 `pgrep -x suricata`
-```
-
-```bash
-cp /etc/cron.d/suricata-drop-fix /conf/suricata-drop-fix
-```
-
-Dans le hook `98-soar-ban`, ajouter :
-
-```sh
-cp /conf/suricata-drop-fix /etc/cron.d/suricata-drop-fix
-```
+Le téléchargement nocturne des règles (minuit) remet `drop.rules` en mode `alert`. La conversion est refaite chaque nuit à 0 h 30 par `suricata-nightly-fix.sh` (Partie 7).
 
 ---
 
@@ -588,7 +464,7 @@ cp /conf/suricata-drop-fix /etc/cron.d/suricata-drop-fix
 
 ### Problème
 
-Contrairement à Spamhaus et Dshield (Partie 4, nativement en `drop`), le flux **ET CINS Active Threat Intelligence** (`ciarmy.rules` : CINS Army, liste de réputation IP) est livré par Emerging Threats en mode `alert`. Les IP listées comme malveillantes par CINS traversent donc le firewall sans être bloquées :
+Comme Spamhaus (Partie 4), le flux **ET CINS Active Threat Intelligence** (`ciarmy.rules` : CINS Army, liste de réputation IP) est livré par Emerging Threats en mode `alert`. Les IP listées comme malveillantes par CINS traversent donc le firewall sans être bloquées :
 
 ```
 event.alert.action: allowed
@@ -598,65 +474,25 @@ event.alert.signature: "ET CINS Active Threat Intelligence Poor Reputation IP gr
 
 Volume mesuré : **299 règles** au format `alert ip [...] any -> $HOME_NET any` dans `ciarmy.rules`, organisées en groupes (`group 1` à `group N`).
 
-### Fix : sed ciblé + rechargement à chaud
+### Correction : sed ciblé
 
-À la différence de la Partie 4 (transformation globale de `drop.rules`), le `sed` cible spécifiquement le format `alert ip` propre à `ciarmy.rules`, pour éviter tout effet de bord sur d'autres syntaxes de règles potentiellement présentes dans le même fichier :
+À la différence de la Partie 4 (transformation globale de `drop.rules`), le `sed` vise le format `alert ip` propre à `ciarmy.rules`, pour ne pas toucher d'autres syntaxes de règles éventuellement présentes dans le même fichier :
 
 ```bash
 cp /usr/local/etc/suricata/opnsense.rules/ciarmy.rules /conf/ciarmy.rules.backup-`date +%Y%m%d`
-```
-
-> ⚠️ Utiliser des **backticks**, pas `$()` : csh (shell par défaut OPNsense) ne supporte pas la substitution de commande au format bash et renvoie `Illegal variable name.`
-
-```bash
-nano /usr/local/bin/ciarmy-drop-fix.sh
-```
-
-```sh
-#!/bin/sh
 sed -i '' 's/^alert ip/drop ip/' /usr/local/etc/suricata/opnsense.rules/ciarmy.rules
-kill -USR2 `pgrep -x suricata`
-```
-
-```bash
-chmod +x /usr/local/bin/ciarmy-drop-fix.sh
-sh /usr/local/bin/ciarmy-drop-fix.sh
+service suricata restart
 
 # Vérifier
 grep -c "^drop ip"  /usr/local/etc/suricata/opnsense.rules/ciarmy.rules   # → 299
 grep -c "^alert ip" /usr/local/etc/suricata/opnsense.rules/ciarmy.rules   # → 0
 ```
 
-Confirmation du rechargement (chercher dans le log Suricata courant : `latest.log`, pas un fichier daté) :
+> ⚠️ Utiliser des **backticks**, pas `$()` : csh (shell par défaut OPNsense) ne supporte pas la substitution de commande au format bash et renvoie `Illegal variable name.`
 
-```bash
-tail -50 /var/log/suricata/latest.log | grep -i "reload complete"
-# → [Notice] -- rule reload complete
-```
+### Persistance
 
-### Persistance : cron quotidien
-
-`ciarmy.rules` étant un flux ET re-téléchargé périodiquement (révision quasi quotidienne), toute modification manuelle est écrasée au prochain refresh sans automatisation :
-
-```bash
-nano /etc/cron.d/ciarmy-drop-fix
-```
-
-```
-30 0 * * * root /usr/local/bin/ciarmy-drop-fix.sh
-```
-
-```bash
-cp /usr/local/bin/ciarmy-drop-fix.sh /conf/ciarmy-drop-fix.sh
-cp /etc/cron.d/ciarmy-drop-fix /conf/ciarmy-drop-fix
-```
-
-Dans le hook `98-soar-ban`, ajouter :
-
-```sh
-cp /conf/ciarmy-drop-fix.sh /usr/local/bin/ciarmy-drop-fix.sh && chmod +x /usr/local/bin/ciarmy-drop-fix.sh
-cp /conf/ciarmy-drop-fix /etc/cron.d/ciarmy-drop-fix
-```
+`ciarmy.rules` est téléchargé de nouveau presque chaque nuit, en mode `alert`. La conversion est refaite à 0 h 30 par `suricata-nightly-fix.sh` (Partie 7).
 
 ### Pourquoi 299 règles individuelles plutôt qu'une transformation via l'UI
 
@@ -736,41 +572,17 @@ L'horodatage à **00:00 pile** confirme la cause : OPNsense régénère `custom.
 
 > ℹ️ Ce parallèle avec la découverte faite côté UTMStack (les règles de corrélation, elles aussi réinitialisées par un simple redémarrage de conteneur sans reboot complet : voir l'annexe correlation-rules-tuning.md) illustre un principe général valable des deux côtés de l'infrastructure : une protection uniquement au boot ne suffit jamais à elle seule, il faut aussi couvrir les cycles de régénération propres à chaque système.
 
-### Persistance : cron quotidien, même modèle que Spamhaus/CINS
+### Persistance
 
-```bash
-nano /usr/local/bin/custom-rules-fix.sh
-```
+La copie de référence est `/conf/custom.rules` : c'est elle que l'on modifie. Elle est restaurée au démarrage par le hook, et chaque nuit à 0 h 30 par `suricata-nightly-fix.sh` (Partie 7).
 
-```sh
-#!/bin/sh
-cp /conf/custom.rules /usr/local/etc/suricata/opnsense.rules/custom.rules
-kill -USR2 `pgrep -x suricata`
-```
+Le petit script [`scripts/custom-rules-fix.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/custom-rules-fix.sh), appelé par les mises à jour de Modat et BinaryEdge ([chapitre 12](12-scanners-internet.html)), copie le même fichier sans toucher à Suricata.
 
-```bash
-chmod +x /usr/local/bin/custom-rules-fix.sh
-```
-
-```bash
-nano /etc/cron.d/custom-rules-fix
-```
-
-```
-30 0 * * * root /usr/local/bin/custom-rules-fix.sh
-```
-
-```bash
-cp /usr/local/bin/custom-rules-fix.sh /conf/custom-rules-fix.sh
-cp /etc/cron.d/custom-rules-fix /conf/custom-rules-fix
-```
-
-Dans le hook `98-soar-ban`, ajouter :
+Pour appliquer tout de suite une modification de `/conf/custom.rules` :
 
 ```sh
-cp /conf/custom-rules-fix.sh /usr/local/bin/custom-rules-fix.sh && chmod +x /usr/local/bin/custom-rules-fix.sh
-cp /conf/custom-rules-fix /etc/cron.d/custom-rules-fix
-cp /conf/custom.rules /usr/local/etc/suricata/opnsense.rules/custom.rules
+sh /conf/suricata-nightly-fix.sh
+tail -2 /var/log/suricata-nightly-fix.log
 ```
 
 ### Vérification de la persistance : ne pas se fier à un seul test
@@ -789,6 +601,112 @@ Un `diff` silencieux confirme des fichiers strictement identiques, mais seulemen
 
 ---
 
+## Partie 7 : un seul redémarrage nocturne et un chien de garde
+
+### Ce qui s'est passé le 26 décembre 2026
+
+Le 26 décembre au soir, une vérification de routine montre que le dernier événement Suricata reçu par UTMStack date de 0 h 45, 19 heures plus tôt. Les autres sources arrivaient normalement, et rien n'avait donné l'alerte. Sur OPNsense, `dmesg` donne la cause :
+
+```
+… (suricata) … was killed: failed to reclaim memory
+```
+
+Le système avait tué, dans la même minute, `suricata`, `ntopng`, `netstat`, `crowdsec` et `crowdsec-firewall-bouncer`, sur une machine virtuelle de 8 Go.
+
+La cause la plus probable est l'ancien montage de ce chapitre. Trois tâches cron (Spamhaus, CINS, règles locales) s'exécutaient à la même minute, 0 h 30, et chacune envoyait un `kill -USR2` à Suricata, une demi-heure après le rechargement de la mise à jour nocturne.
+
+**Pourquoi le rechargement à chaud coûte cher :** Suricata construit le nouveau moteur de détection avant de libérer l'ancien, et la mémoire n'est pas rendue ensuite au système. Mesuré dans le lab :
+
+| Situation | Mémoire résidente de Suricata |
+|---|---|
+| Après un rechargement à chaud | 6,2 Go |
+| Après un redémarrage complet | 1,9 Go |
+| 13 heures après un redémarrage nocturne | 1,97 Go |
+
+### Le script de nuit
+
+[`scripts/suricata-nightly-fix.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/suricata-nightly-fix.sh) remplace les trois tâches :
+
+1. il attend la fin de la mise à jour des règles d'OPNsense (`rule-updater.py`), 20 minutes au plus ;
+2. il restaure `custom.rules`, passe Spamhaus et CINS en `drop` ;
+3. il redémarre Suricata **une seule fois** ;
+4. il vérifie que Suricata tourne et l'écrit dans `/var/log/suricata-nightly-fix.log`.
+
+Contrepartie : l'inspection s'arrête environ une minute et demie par nuit.
+
+### Le chien de garde
+
+[`scripts/soc-watchdog.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/soc-watchdog.sh) vérifie toutes les 5 minutes CrowdSec, son module de blocage et Suricata. Un service arrêté est relancé, et un message part vers UTMStack par le canal syslog de CrowdSec, une fois par heure au plus et par service :
+
+| Message | Signification |
+|---|---|
+| `SOC_WATCHDOG DOWN: suricata` | le service était arrêté, relance en cours |
+| `SOC_WATCHDOG UP: suricata restarted` | la relance a réussi |
+| `SOC_WATCHDOG ERROR: suricata still down` | la relance a échoué, intervention nécessaire |
+
+La règle « SOC Watchdog » du [chapitre 11](11-correlations-yaml.html#règles-du-soar) transforme `DOWN` et `ERROR` en alerte. Pendant le script de nuit, Suricata n'est pas relancé : un fichier verrou le signale, ignoré au-delà de 40 minutes pour ne pas bloquer le chien de garde si le script de nuit est interrompu.
+
+**Maintenance volontaire :** `touch /conf/soc-watchdog.off` suspend le chien de garde, `rm /conf/soc-watchdog.off` le remet en service.
+
+### Installation
+
+Dans `sh` sur OPNsense :
+
+```sh
+R=https://raw.githubusercontent.com/doit4everyone/utmstack-lab/main
+fetch -o /conf/suricata-nightly-fix.sh $R/scripts/suricata-nightly-fix.sh
+fetch -o /conf/soc-watchdog.sh $R/scripts/soc-watchdog.sh
+fetch -o /conf/custom-rules-fix.sh $R/scripts/custom-rules-fix.sh
+fetch -o /conf/suricata-drop-fix $R/configs/opnsense/suricata-drop-fix
+sh -n /conf/suricata-nightly-fix.sh && sh -n /conf/soc-watchdog.sh && echo SYNTAXE_OK
+cp /conf/custom-rules-fix.sh /usr/local/bin/ && chmod +x /usr/local/bin/custom-rules-fix.sh
+cp /conf/suricata-drop-fix /etc/cron.d/suricata-drop-fix
+```
+
+Le fichier cron, [`configs/opnsense/suricata-drop-fix`](https://github.com/doit4everyone/utmstack-lab/blob/main/configs/opnsense/suricata-drop-fix), garde le nom de l'ancienne tâche Spamhaus, pour que le hook existant le restaure sans modification :
+
+```
+30 0 * * * root /bin/sh /conf/suricata-nightly-fix.sh
+*/5 * * * * root /bin/sh /conf/soc-watchdog.sh
+0 5 * * 1 root /bin/sh /conf/suricata-nightly-fix.sh
+```
+
+> ⚠️ **Si vous aviez installé l'ancien montage**, supprimez les deux autres tâches, sinon elles continueront à recharger Suricata à 0 h 30. Retirez aussi leurs lignes du hook, qui les restaurerait au démarrage :
+>
+> ```sh
+> rm /etc/cron.d/ciarmy-drop-fix /conf/ciarmy-drop-fix
+> rm /etc/cron.d/custom-rules-fix /conf/custom-rules-fix
+> ```
+
+### Test
+
+```sh
+sh /conf/suricata-nightly-fix.sh
+tail -2 /var/log/suricata-nightly-fix.log
+# → END: suricata running, …
+
+service crowdsec stop
+sh /conf/soc-watchdog.sh
+tail -2 /var/log/soc-watchdog.log
+# → DOWN: crowdsec, starting
+# → UP: crowdsec restarted
+```
+
+### Le planning complet
+
+| Heure | Tâche | Effet sur Suricata |
+|---|---|---|
+| Chaque jour, 0 h | Mise à jour des règles d'OPNsense | rechargement par OPNsense |
+| Chaque jour, 0 h 30 | `suricata-nightly-fix.sh` | **redémarrage** |
+| Lundi, 3 h | `update-suricata-rules.sh` | aucun |
+| Lundi, 4 h | `update-nf-rules.sh` | rechargement à chaud |
+| Lundi, 4 h 30 et 4 h 40 | `modat-rule-update.sh`, `binaryedge-rule-update.sh` | aucun |
+| Lundi, 5 h | `suricata-nightly-fix.sh` | **redémarrage**, prend en compte toutes les règles du lundi |
+| Toutes les 5 minutes | `soc-watchdog.sh` | relance seulement s'il est arrêté |
+| Toutes les 30 minutes | contrôle de la présence des règles NF | rechargement seulement si elles manquaient |
+
+---
+
 ## Vérification globale
 
 ```bash
@@ -803,8 +721,13 @@ grep "threshold-file" /usr/local/etc/suricata/suricata.yaml
 # Erreurs au chargement Suricata
 grep -i "error" /var/log/suricata/suricata_$(date +%Y%m%d).log | grep "NF-"
 
-# Suricata tourne
+# Suricata tourne, et combien de mémoire il occupe
 service suricata status
+ps -axo pid,rss,command | grep '[s]uricata -D'
+
+# Dernier passage du script de nuit, et relances du chien de garde
+tail -2 /var/log/suricata-nightly-fix.log
+tail -5 /var/log/soc-watchdog.log
 ```
 
 ---
@@ -824,9 +747,11 @@ grep "Shodan" /usr/local/etc/suricata/opnsense.rules/NF-Scanners.rules
 # Désactiver une règle spécifique (commenter)
 sed -i '' 's/^drop.*sid:5034006.*/#&/' /usr/local/etc/suricata/opnsense.rules/NF-Scanners.rules
 
-# Recharger Suricata après modification
-kill -USR2 `pgrep -x suricata | head -1`
+# Appliquer la modification
+service suricata restart
 ```
+
+> ⚠️ Une règle NF commentée à la main redevient active à la mise à jour du lundi. Pour une exclusion durable, ajouter son SID à la ligne `grep -v` de `update-nf-rules.sh`.
 
 ---
 
@@ -845,7 +770,7 @@ Si `NF-Scanners.rules` est absent → `update-nf-rules.sh` est relancé automati
 
 ---
 
-> ℹ️ *Testé sur OPNsense 26.1, Suricata 8.0.4 / 8.0.5, suricata-update 1.3.7*
+> ℹ️ *En service sur OPNsense 26.7.11 et Suricata 8.0.9, décembre 2026. Première version du chapitre : OPNsense 26.1, Suricata 8.0.4 et 8.0.5, suricata-update 1.3.7.*
 
 ---
 

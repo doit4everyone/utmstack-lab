@@ -38,6 +38,7 @@ lang: fr
 - [Série L : Linux auditd](#série-l--linux-auditd) : L1 · L2
 - [Série M : Microsoft 365 et Entra ID](#série-m--microsoft-365-et-entra-id) : Brute Force · Password Spray · Impossible Travel · Mailbox Activity · DLP · MDE · Token Protection · M5 · M6 · M7 · M10 · M2 · M8 · M11 · M12 · M13 · M14 · M-new-1 · M-new-2
 - [Série A : Azure Activity Log](#série-a--azure-activity-log) : A1 · A2 · A3 · A4a · A4b · A5 · A6 · A7 · A8 · A9 · A10 · A11
+- [Règles du SOAR](#règles-du-soar) : anomalie Suricata, attaque entrante, connexion sortante, SOC Watchdog
 - [Clones de règles natives](#clones-de-règles-natives) : Suricata Medium (876), High (875), Port Scan (525), Tunneling (530) · PowerShell suspect (1424)
 - [Matrice de couverture MITRE ATT&CK](#matrice-de-couverture-mitre-attck)
 - [Note finale](#note-finale--détection-comportementale-cve-et-complémentarité-des-outils)
@@ -52,7 +53,7 @@ Les règles couvrent six sources de logs : Windows natif (wineventlog), Sysmon v
 
 ## Migration UTMStack v11.3.0
 
-> ⚠️ **Ce chapitre décrit l'état v11.3.0 du lab (novembre 2026).** La version précédente, écrite pour UTMStack v11.2 (champs `log.*`), reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final) du dépôt.
+> ⚠️ **Ce chapitre décrit les règles validées en v11.3.0 (novembre 2026), en service en v11.4.11 depuis décembre.** Les règles du SOAR ont été corrigées ou ajoutées en v11.4.11. La version précédente, écrite pour UTMStack v11.2 (champs `log.*`), reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final) du dépôt.
 
 ### Ce qui a changé
 
@@ -155,7 +156,7 @@ Ces points ont tous été constatés dans le lab. Les ignorer ne produit en gén
 
 **Parenthèses avec `||`** : elles fonctionnent en v11.3.0 (S1, S4, règles natives). Le plantage constaté en v11.2 ne s'est pas reproduit.
 
-**`groupBy` et `deduplicateBy`** : les règles de ce chapitre les laissent vides. En v11.2, une valeur non vide avait bloqué le déclenchement de W1. En v11.3.0, des règles natives (`groupBy: [dataSource]`) et la règle de heartbeat du [chapitre 09](09-pipeline-llm.html) (`@timestamp`) se déclenchent avec une valeur : le constat est à requalifier, mais n'a pas été retesté.
+**`groupBy` et `deduplicateBy`** : la plupart des règles de ce chapitre les laissent vides. En v11.2, une valeur non vide avait bloqué le déclenchement de W1 ; ce n'est plus le cas depuis la v11.3.0. **Pour une règle bavarde, le regroupement est même nécessaire** : depuis la v11.3.2, une protection contre les avalanches désactive toute règle qui produit plus de 50 alertes non regroupées depuis une même source. Comme tous les événements Suricata viennent d'OPNsense, ce seuil est vite atteint. Les règles « Suricata Network Anomaly Detected », « Port Scan Detection (lab) » et « Medium level Suricata alert (lab) » regroupent donc par adresse.
 
 **Champ `raw`** : il est évalué par le moteur, au moins pour le dataType syslog (règle de heartbeat, `contains("raw", …)`). Notre constat de v11.2 (« `raw` n'est pas évalué ») était faux. Préférer malgré tout un champ structuré quand il existe.
 
@@ -170,6 +171,23 @@ docker service update --force utmstack_event-processor-manager
 ```
 
 Sans ce redémarrage, la règle apparaît dans la liste des corrélations mais ne se déclenche pas. Les règles ne sont pas rétroactives : elles ne s'appliquent qu'aux événements reçus après le redémarrage.
+
+### Après un import : vérifier que la règle est active
+
+Constaté le 27 décembre 2026 en v11.4.11 : une règle importée dans l'interface est arrivée **inactive**. Elle figure dans la liste, sans message, et ne se déclenche jamais. Une règle peut aussi avoir été désactivée par la protection contre les avalanches décrite plus haut. Liste des règles utilisateur inactives, sur le serveur UTMStack :
+
+```bash
+PSQL="docker exec -i $(docker ps -qf name=utmstack_postgres) psql -U postgres -d utmstack"
+$PSQL -c "SELECT id, rule_name, rule_last_update FROM utm_correlation_rules WHERE system_owner = false AND rule_active = false ORDER BY id;"
+```
+
+Activer une règle par son nom, puis redémarrer les event-processors comme ci-dessus :
+
+```bash
+$PSQL -c "UPDATE utm_correlation_rules SET rule_active = true WHERE rule_name = '<nom exact de la règle>' AND system_owner = false;"
+```
+
+Ce contrôle est à refaire après chaque mise à jour d'UTMStack.
 
 ### Prérequis de collecte
 
@@ -933,7 +951,7 @@ Un processus a accédé à la mémoire de `lsass.exe` avec des droits suspects. 
 
 **Variante universelle (`s2-lsass-access.yml`) :** pour les environnements sans VMware.
 
-**Variante VMware (`s2-lsass-access-vmware.yml`) :** pour les labs et environnements virtualisés VMware. Ajoute l'exclusion de `vmtoolsd.exe` qui accède légitimement à LSASS pour collecter des informations sur les processus actifs. Les masques 5120 et 5200 et l'agent Azure AD Connect Health sont également exclus (voir la réserve sur 5200 ci-dessous). Ne pas importer les deux simultanément.
+**Variante VMware (`s2-lsass-access-vmware.yml`) :** pour les labs et environnements virtualisés VMware. Ajoute l'exclusion de `vmtoolsd.exe` qui accède légitimement à LSASS pour collecter des informations sur les processus actifs. Les masques 5120 et 5200 et l'agent Azure AD Connect Health sont également exclus (voir la réserve sur 5200 ci-dessous), ainsi que Windows Installer (`msiexec.exe`) quand l'accès passe par `perfproc.dll`. Ne pas importer les deux simultanément.
 
 ```yaml
 name: S2 - Suspicious LSASS Process Access (VMware)
@@ -949,7 +967,7 @@ adversary: origin
 references:
   - https://attack.mitre.org/techniques/T1003/001/
   - https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon
-description: 'Variante de S2 pour environnements virtualisés VMware Workstation/ESXi. Identique à s2-lsass-access.yml avec exclusion supplémentaire de vmtoolsd.exe (VMware Tools) qui accède légitimement à LSASS pour collecter des informations sur les processus actifs. Les masques 5120 (0x1400, query-only) et 5200 (0x1450, qui inclut VM_READ : choix de tuning à réévaluer) et l''agent Azure AD Connect Health sont également exclus. Utiliser cette variante à la place de S2 dans les labs et environnements VMware, ne pas importer les deux simultanément. Next Steps: 1. Identifier le processus source via event.data.SourceImage. 2. Vérifier les droits d''accès via event.data.GrantedAccess, les valeurs 4112 (0x1010) et 5136 (0x1410) sont caractéristiques de Mimikatz et des outils de dumping. Attention : UTMStack stocke ce champ en décimal, pas en hexadécimal. 3. Analyser event.data.CallTrace pour identifier les modules chargés, la présence de frames UNKNOWN indique une DLL non mappée sur disque, signe possible d''injection. 4. Isoler la machine si un outil de dumping est confirmé. 5. Réinitialiser tous les mots de passe si compromise confirmée.'
+description: 'Variante de S2 pour environnements virtualisés VMware Workstation/ESXi. Identique à s2-lsass-access.yml avec exclusion supplémentaire de vmtoolsd.exe (VMware Tools) qui accède légitimement à LSASS pour collecter des informations sur les processus actifs. Les masques 5120 (0x1400, query-only) et 5200 (0x1450, qui inclut VM_READ : choix de tuning à réévaluer) et l''agent Azure AD Connect Health sont également exclus. Utiliser cette variante à la place de S2 dans les labs et environnements VMware, ne pas importer les deux simultanément. Windows Installer (msiexec.exe) est exclu uniquement quand l''accès passe par perfproc.dll : pendant une installation, il interroge les compteurs de performance pour repérer les processus qui utilisent les fichiers à remplacer, et ouvre alors LSASS avec tous les droits (0x1FFFFF), par exemple lors d''une mise à jour des VMware Tools. Next Steps: 1. Identifier le processus source via event.data.SourceImage. 2. Vérifier les droits d''accès via event.data.GrantedAccess, les valeurs 4112 (0x1010) et 5136 (0x1410) sont caractéristiques de Mimikatz et des outils de dumping. Attention : UTMStack stocke ce champ en décimal, pas en hexadécimal. 3. Analyser event.data.CallTrace pour identifier les modules chargés, la présence de frames UNKNOWN indique une DLL non mappée sur disque, signe possible d''injection. 4. Isoler la machine si un outil de dumping est confirmé. 5. Réinitialiser tous les mots de passe si compromise confirmée.'
 where: |-
   equals("event.eventCode", 10) &&
   contains("event.channel", "Sysmon") &&
@@ -962,6 +980,7 @@ where: |-
   !contains("event.data.SourceImage", "UTMStack") &&
   !contains("event.data.SourceImage", "MRT.exe") &&
   !contains("event.data.SourceImage", "taskmgr.exe") &&
+  !(regexMatch("event.data.SourceImage", "(?i)\\\\system32\\\\msiexec[.]exe$") && exists("event.data.CallTrace") && contains("event.data.CallTrace", "perfproc.dll")) &&
   !equals("event.data.SourceImage", "C:\\Program Files\\VMware\\VMware Tools\\vmtoolsd.exe")
 afterEvents: []
 groupBy: []
@@ -1311,6 +1330,7 @@ Alerte sur chaque échec de connexion Entra ID avec le code d'erreur `InvalidUse
 
 ✅ **Statut v11.3.0 :** validée. En v11.2, Brute Force et Password Spray avaient une définition identique et déclenchaient sur chaque échec. Le seuil est désormais porté par `afterEvents` : 5 échecs du même compte en 10 minutes.
 
+{% raw %}
 ```yaml
 name: Entra ID - Brute Force Password Attack
 dataTypes:
@@ -1348,6 +1368,7 @@ afterEvents:
 groupBy: []
 deduplicateBy: []
 ```
+{% endraw %}
 
 **Note sur `oneOf()` :** la syntaxe `oneOf("champ", ["valeur"])` avec un seul élément dans la liste est équivalente à `equals()`. Elle a été retenue ici pour cohérence avec des règles qui pourraient étendre la liste à plusieurs valeurs.
 
@@ -1365,6 +1386,7 @@ Détecte une attaque par password spray : un même mot de passe testé sur de no
 
 ✅ **Statut v11.3.0 :** validée. Seuil porté par `afterEvents` : 10 échecs depuis la même adresse IP en 30 minutes.
 
+{% raw %}
 ```yaml
 name: Entra ID - Password Spray Attack
 dataTypes:
@@ -1402,6 +1424,7 @@ afterEvents:
 groupBy: []
 deduplicateBy: []
 ```
+{% endraw %}
 
 **Test de déclenchement :** depuis une même machine, tenter de se connecter successivement avec plusieurs comptes distincts (`demo@lan.local`, `test-m7@lan.local`) avec un mauvais mot de passe commun. L'investigation post-alerte confirme le pattern spray via la concentration d'`origin.ip` identique sur des `origin.user` multiples.
 
@@ -1417,6 +1440,7 @@ La règle utilise le mécanisme `afterEvents` d'UTMStack : à chaque `UserLogged
 
 ✅ **Statut v11.3.0 :** validée par un test avec un VPN, après deux corrections (voir plus bas). Un angle mort subsiste, compensé par la règle Mailbox Activity.
 
+{% raw %}
 ```yaml
 name: Entra ID - Impossible Travel Detection
 dataTypes:
@@ -1457,6 +1481,7 @@ afterEvents:
 groupBy: []
 deduplicateBy: []
 ```
+{% endraw %}
 
 **Corrections en v11.3.0 :**
 
@@ -1479,6 +1504,7 @@ Cette règle complète Impossible Travel. L'activité dans la messagerie arrive 
 
 ✅ **Statut v11.3.0 :** nouvelle règle, validée au premier test (VPN aux Pays-Bas, Outlook sur le web).
 
+{% raw %}
 ```yaml
 name: O365 - Mailbox Activity From Another Country Than Recent Sign-In
 dataTypes:
@@ -1518,6 +1544,7 @@ afterEvents:
 groupBy: []
 deduplicateBy: []
 ```
+{% endraw %}
 
 **Pourquoi `origin.user` et pas `event.UserKey` :** la `UserKey` d'un événement Exchange (PUID) n'est pas celle de l'événement de connexion Entra ID (ID d'objet). Les deux workloads se relient par l'UPN, que `origin.user` contient sur les événements `MailItemsAccessed`.
 
@@ -2619,6 +2646,166 @@ L'alerte contient `event.ModifiedProperties` avec `KeyDescription` (nom et ident
 
 ---
 
+## Règles du SOAR
+
+Ces quatre règles accompagnent la réponse automatique décrite au [chapitre 05](05-soar.md). Les deux premières déclenchent un bannissement ; les deux autres produisent une alerte à traiter par un humain.
+
+| Règle | Déclencheur | Suite |
+|---|---|---|
+| Suricata Network Anomaly Detected | anomalie Suricata venant d'une adresse publique | flow 5001, ban |
+| Suricata - Inbound Attack Allowed on WAN (lab) | attaque entrante laissée passer par Suricata | flow 5002, ban |
+| SOAR - Outbound Connection to Known Malicious IP (lab) | message `SOAR_OUTBOUND` de `soar_ban.sh` | enquête sur le poste interne |
+| SOC Watchdog - Security Service Down on OPNsense (lab) | message `SOC_WATCHDOG` du chien de garde | intervention sur OPNsense |
+
+> ℹ️ Le flow 5000 (« Known Malicious IP Detected ») n'a pas de règle ici : cette alerte vient du moteur de réputation d'UTMStack.
+
+> ⚠️ Un flow est lié à sa règle **par le nom de l'alerte**. Renommer l'une des deux premières règles arrête le bannissement sans message d'erreur.
+
+### Suricata Network Anomaly Detected
+
+Déclencheur du flow 5001. Le regroupement par adresse d'attaquant produit une seule alerte par adresse.
+
+> ⚠️ **Correction du 25 décembre 2026.** Cette règle et la suivante écartaient toutes les adresses commençant par `172.`, alors que seule la plage 172.16.0.0/12 est privée. Une expression régulière limite désormais l'exclusion à cette plage. Vérifiez ce point dans vos propres règles : `startsWith("origin.ip", "172.")` exclut aussi des hébergeurs publics.
+
+✅ **Statut :** en service, bannissements réels par le flow 5001.
+
+```yaml
+name: Suricata Network Anomaly Detected
+dataTypes:
+  - suricata
+impact:
+  confidentiality: 1
+  integrity: 1
+  availability: 2
+category: Network
+technique: T1046 - Network Service Discovery
+adversary: origin
+references:
+  - https://suricata.readthedocs.io/en/latest/
+description: 'Événement « anomaly » de Suricata (anomalie de protocole ou de flux) venant d''une adresse externe : reconnaissance ou scan probable. Déclencheur du flow SOAR 5001, qui bannit automatiquement l''adresse via CrowdSec (soar_ban.sh). Next Steps: 1. Vérifier que le bannissement a eu lieu (cscli decisions list sur OPNsense). 2. Identifier le type d''anomalie (event.anomaly.event) et le service visé. 3. Si l''adresse appartient à un service légitime, retirer le bannissement et l''exclure de cette règle. Note technique : règle utilisateur du lab (identifiant 1000000). Depuis UTMStack v11.3.2, une règle qui produit plus de 50 alertes non regroupées depuis une même source de données est désactivée automatiquement : tous les événements Suricata venant d''OPNsense, ce seuil était atteint. Le regroupement par adresse d''attaquant (deduplicateBy: adversary.ip) produit une seule alerte par adresse, et donc un seul bannissement.'
+where: |-
+  exists("event.eventType") &&
+  contains("event.eventType", "anomaly") &&
+  exists("origin.ip") &&
+  !startsWith("origin.ip", "10.") &&
+  !startsWith("origin.ip", "192.168.") &&
+  !regexMatch("origin.ip", "^172[.](1[6-9]|2[0-9]|3[01])[.]")
+afterEvents: []
+groupBy: []
+deduplicateBy:
+  - adversary.ip
+```
+
+### Suricata : Inbound Attack Allowed on WAN
+
+Déclencheur du flow 5002. La règle ne retient que des signatures sans ambiguïté, vers le WAN, quand Suricata a laissé passer le flux. Les signatures `ET EXPLOIT` ont été ajoutées le 25 décembre 2026, seulement dans le sens `to_server` : une réponse venue d'un serveur contacté par le lab ne doit pas entraîner de ban.
+
+✅ **Statut :** validée le 12 novembre 2026 sur un scanner réel, puis dans la nuit du 25 au 26 décembre sur une adresse en `172.105.`. Un premier ban sur une signature `ET EXPLOIT` reste à observer.
+
+```yaml
+name: Suricata - Inbound Attack Allowed on WAN (lab)
+dataTypes:
+  - suricata
+impact:
+  confidentiality: 2
+  integrity: 2
+  availability: 2
+category: Initial Access
+technique: T1190 - Exploit Public-Facing Application
+adversary: origin
+references:
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1046/
+description: 'Une adresse IP externe a déclenché, vers l''interface WAN d''OPNsense, une signature Suricata de sonde ou d''attaque explicite, et le flux n''a pas été bloqué. Cette règle sert de déclencheur au flow SOAR 5002, qui bannit l''adresse source pendant 24 heures dans CrowdSec. La liste des signatures a été établie à partir d''un bilan de 7 jours des alertes « Medium level Suricata alert (lab) » : sondes SSH et RDP sur port non standard, scans de ports et flood HTTP (règles locales 1000043 et 1000019), tentatives d''exploitation (WebShell, Netgear DGN, Laravel, dépôt git exposé), listes de réputation ETN AGGRESSIVE IPs, et toute signature ET SCAN (reconnaissance) ajoutée le 12 novembre après un scanner web laissé passer (sid 2010088). Next Steps: 1. Vérifier dans /var/log/soar_ban.log sur OPNsense que l''adresse a été bannie. 2. Identifier la signature via event.alert.signature et le port visé via target.port. 3. Pour une tentative d''exploitation, vérifier les journaux du service publié (reverse proxy nginx) et le code de réponse. 4. Si l''adresse revient après l''expiration du ban, envisager un blocage permanent. Note technique : 192.168.1.203 est l''interface WAN d''OPNsense dans le lab, à remplacer.'
+where: |-
+  equals("event.eventType", "alert") &&
+  equals("target.ip", "192.168.1.203") &&
+  equals("event.alert.action", "allowed") &&
+  exists("origin.ip") &&
+  !startsWith("origin.ip", "10.") &&
+  !startsWith("origin.ip", "192.168.") &&
+  !regexMatch("origin.ip", "^172[.](1[6-9]|2[0-9]|3[01])[.]") &&
+  (equals("event.alert.signature_id", 5024801) ||
+  equals("event.alert.signature_id", 2023753) ||
+  equals("event.alert.signature_id", 1000043) ||
+  equals("event.alert.signature_id", 1000019) ||
+  equals("event.alert.signature_id", 2016683) ||
+  equals("event.alert.signature_id", 2024916) ||
+  equals("event.alert.signature_id", 2034508) ||
+  equals("event.alert.signature_id", 2610542) ||
+  equals("event.alert.signature_id", 2610850) ||
+  regexMatch("event.alert.signature", "^ETN AGGRESSIVE IPs Group [0-9]+$") ||
+  regexMatch("event.alert.signature", "^ET SCAN ") ||
+  (regexMatch("event.alert.signature", "^ET EXPLOIT ") && equals("event.direction", "to_server")))
+afterEvents: []
+groupBy: []
+deduplicateBy: []
+```
+
+### SOAR : Outbound Connection to Known Malicious IP
+
+Quand un **poste interne** contacte une adresse signalée, `soar_ban.sh` ne bannit pas : la liste de réputation peut se tromper sur un grand fournisseur. Il envoie un message que cette règle transforme en alerte, laissée ouverte.
+
+✅ **Statut :** validée par un cas réel le 7 décembre 2026, dont l'enquête est racontée au [chapitre 05](05-soar.md#enquête-du-7-au-10-décembre-2026--le-serveur-utmstack-signalé-par-ses-propres-listes).
+
+```yaml
+name: SOAR - Outbound Connection to Known Malicious IP (lab)
+dataTypes:
+  - syslog
+impact:
+  confidentiality: 3
+  integrity: 2
+  availability: 1
+category: Command and Control
+technique: T1071 - Application Layer Protocol
+adversary: origin
+references:
+  - https://attack.mitre.org/techniques/T1071/
+  - https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html
+description: 'Un poste interne s''est connecté à une adresse IP classée malveillante par les listes de réputation d''UTMStack. Le SOAR (soar_ban.sh sur OPNsense) n''a pas banni cette adresse : pour une connexion sortante, un ban automatique risque de couper un service légitime quand la liste de réputation se trompe (constaté le 12 novembre 2026 sur une adresse Microsoft). Il a émis à la place le message syslog SOAR_OUTBOUND repris par cette règle. L''alerte n''est rattachée à aucun flow SOAR : elle reste ouverte jusqu''à son traitement. Next Steps: 1. Lire dans le message l''adresse du poste interne (origin) et l''adresse distante (ip). 2. Identifier le propriétaire de l''adresse distante (RDAP : https://rdap.arin.net/registry/ip/<ip>) : un grand fournisseur (Microsoft, Google, Amazon, Cloudflare) indique le plus souvent une erreur de la liste de réputation. 3. Sur le poste, retrouver le processus à l''origine de la connexion (Sysmon EID 3 et 22, cache DNS, Get-NetTCPConnection). 4. Si l''adresse est réellement malveillante, isoler le poste, puis bannir l''adresse à la main (cscli decisions add --ip <ip> --duration 24h --reason manual). 5. Si c''est une erreur de la liste, clore l''alerte en notant le propriétaire de l''adresse ; si l''adresse revient régulièrement, l''exclure nommément de cette règle. Note technique : 150.171.22.17 (Microsoft, AS8075) est exclue, contactée chaque jour par les machines Windows du lab et classée à tort comme malveillante.'
+where: |-
+  contains("raw", "SOAR_OUTBOUND") &&
+  !contains("raw", "\"ip\":\"150.171.22.17\"")
+afterEvents: []
+groupBy: []
+deduplicateBy: []
+```
+
+### SOC Watchdog : Security Service Down on OPNsense
+
+Alerte quand Suricata, CrowdSec ou son module de blocage est arrêté sur OPNsense. Le chien de garde et l'incident à son origine sont décrits au [chapitre 07](07-custom-rules.md#partie-7--un-seul-redémarrage-nocturne-et-un-chien-de-garde).
+
+✅ **Statut :** validée le 27 décembre 2026 en v11.4.11. Test, dans `sh` sur OPNsense :
+
+```sh
+logger -p local5.err -t crowdsec "SOC_WATCHDOG DOWN: test"
+```
+
+```yaml
+name: SOC Watchdog - Security Service Down on OPNsense (lab)
+dataTypes:
+  - syslog
+impact:
+  confidentiality: 2
+  integrity: 2
+  availability: 3
+category: Defense Evasion
+technique: T1562 - Impair Defenses
+adversary: origin
+references:
+  - https://attack.mitre.org/techniques/T1562/
+  - https://doit4everyone.github.io/utmstack-lab/docs/07-custom-rules.html
+description: 'Le chien de garde d''OPNsense (soc-watchdog.sh, toutes les 5 minutes) a trouvé Suricata, CrowdSec ou son module de blocage arrêté. Il tente de le relancer lui-même : DOWN signale l''arrêt, ERROR un échec de la relance. Origine : le 26 décembre 2026, ces services ont été tués par manque de mémoire et la panne est restée invisible pendant 19 heures. Next Steps: 1. Sur OPNsense, lire /var/log/soc-watchdog.log : une ligne UP indique que le service est reparti. 2. Vérifier la cause : dmesg (chercher « failed to reclaim memory »), swapinfo, journal du service. 3. Après un message ERROR, relancer le service à la main (service <nom> onestart). 4. Pour une maintenance volontaire, suspendre le chien de garde avec touch /conf/soc-watchdog.off. Note technique : cette règle ne voit pas un arrêt complet d''OPNsense ni une coupure de la remontée des journaux, puisque le message passe par ce même canal.'
+where: |-
+  contains("raw", "SOC_WATCHDOG") &&
+  !contains("raw", "SOC_WATCHDOG UP")
+afterEvents: []
+groupBy: []
+deduplicateBy: []
+```
+
+---
+
 ## Clones de règles natives
 
 La v11.3.0 apporte beaucoup de règles natives, et certaines produisent des faux positifs dans un environnement donné. Comme le backend réécrit les règles natives à chaque démarrage, l'exclusion ne peut pas être ajoutée directement en base : elle disparaîtrait au prochain redémarrage (voir [la méthode du clone](#corriger-une-règle-native--la-méthode-du-clone)). Chaque clone reprend la condition native mot pour mot, ajoute l'exclusion, et la règle native est désactivée par son nom :
@@ -2642,12 +2829,15 @@ La règle native se déclenche sur toute alerte Suricata de sévérité moyenne.
 - le trafic Microsoft Delivery Optimization, identifié par son agent HTTP ;
 - les réponses 403 du reverse proxy (sid 2101201) ;
 - les requêtes du pipeline SOC vers Ollama (port 11434) : leurs prompts contiennent des noms de signatures d'attaque ;
-- les signatures traitées par la règle « Suricata - Inbound Attack Allowed on WAN (lab) », dont les adresses sont bannies automatiquement par le flow SOAR 5002 (chapitre 05). Les deux listes de signatures doivent rester identiques.
+- les signatures traitées par la règle « Suricata - Inbound Attack Allowed on WAN (lab) », dont les adresses sont bannies automatiquement par le flow SOAR 5002 (chapitre 05). Les deux listes de signatures doivent rester identiques. Exception : `ET EXPLOIT`, présent seulement dans la règle du flow 5002. Une tentative d'exploitation reste ainsi visible, même quand son auteur est banni.
 
 **Autre correction :** la règle native déclarait `adversary: target`, ce qui présentait le WAN comme la source et l'attaquant comme la cible. Le clone utilise `adversary: origin`.
 
+**Regroupement :** depuis le 27 décembre 2026, la règle produit une alerte par couple d'adresses (`adversary.ip`, `target.ip`). Sans regroupement, elle avait été retrouvée désactivée, probablement par la protection contre les avalanches de la v11.3.2.
+
 ✅ **Statut v11.3.0 :** en service dans le lab depuis le 3 novembre 2026.
 
+{% raw %}
 ```yaml
 name: Medium level Suricata alert (lab)
 dataTypes:
@@ -2692,8 +2882,11 @@ afterEvents:
     within: 15m
     count: 5
 groupBy: []
-deduplicateBy: []
+deduplicateBy:
+  - adversary.ip
+  - target.ip
 ```
+{% endraw %}
 
 ### Suricata : High level Suricata alert, Port Scan Detection, Tunneling Detection (clones des 875, 525 et 530)
 
@@ -2713,6 +2906,7 @@ Les trois clones reprennent à l'identique les métadonnées, `afterEvents`, `gr
 
 ✅ **Statut v11.3.0 :** en service dans le lab depuis le 14 novembre 2026, règles natives 525, 530 et 875 désactivées.
 
+{% raw %}
 ```yaml
 name: Tunneling Detection (lab)
 dataTypes:
@@ -2764,7 +2958,9 @@ groupBy:
   - target.port
 deduplicateBy: []
 ```
+{% endraw %}
 
+{% raw %}
 ```yaml
 name: Port Scan Detection (lab)
 dataTypes:
@@ -2823,7 +3019,9 @@ deduplicateBy:
   - adversary.ip
   - target.ip
 ```
+{% endraw %}
 
+{% raw %}
 ```yaml
 name: High level Suricata alert (lab)
 dataTypes:
@@ -2856,6 +3054,7 @@ groupBy:
   - target.ip
 deduplicateBy: []
 ```
+{% endraw %}
 
 ### Windows : Suspicious PowerShell (clone de la 1424)
 
@@ -2906,16 +3105,17 @@ Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-PowerShell/Operationa
 
 ## Matrice de couverture MITRE ATT&CK
 
-Le tableau suivant récapitule les techniques ATT&CK déclarées dans le champ `technique` des fichiers YAML actifs en v11.3.0 (une technique par règle). Les règles retirées n'y figurent plus : leurs techniques sont couvertes par les règles natives qui les remplacent. Les règles Azure y figurent bien qu'elles ne soient pas revalidées. M13, non implémentable, figure pour mémoire.
+Le tableau suivant récapitule les techniques ATT&CK déclarées dans le champ `technique` des fichiers YAML actifs (une technique par règle). Les règles retirées n'y figurent plus : leurs techniques sont couvertes par les règles natives qui les remplacent. Les règles Azure y figurent bien qu'elles ne soient pas revalidées. M13, non implémentable, figure pour mémoire.
 
 | Technique | ID | Règles |
 |---|---|---|
 | OS Credential Dumping LSASS Memory | T1003.001 | S2 |
 | OS Credential Dumping NTDS | T1003.003 | S4 |
 | Rootkit | T1014 | W5b |
-| Network Service Discovery | T1046 | Clone 876 |
+| Network Service Discovery | T1046 | Clones 876 et 525, anomalie Suricata |
 | Scheduled Task | T1053.005 | W4 |
 | Command and Scripting Interpreter: PowerShell | T1059.001 | Clone 1424 |
+| Application Layer Protocol | T1071 | SOAR, connexion sortante |
 | Software Deployment Tools | T1072 | A6 |
 | Valid Accounts | T1078 | Impossible Travel |
 | Valid Accounts Cloud Accounts | T1078.004 | A7, M14 |
@@ -2926,11 +3126,13 @@ Le tableau suivant récapitule les techniques ATT&CK déclarées dans le champ `
 | Brute Force Password Spraying | T1110.003 | Password Spray |
 | Email Collection Remote Email Collection | T1114.002 | M12 |
 | Create Account Cloud Account | T1136.003 | M7 |
+| Exploit Public-Facing Application | T1190 | Clone 875, attaque entrante |
 | User Execution | T1204 | WD4 |
 | User Execution Malicious File | T1204.002 | MDE Malware Deleted, WD1 |
 | System Binary Proxy Execution | T1218 | S1 |
 | Data Destruction | T1485 | A2, A9, A11 |
 | Steal Application Access Token | T1528 | M2 |
+| Service Stop | T1489 | Heartbeat du pipeline |
 | System Shutdown/Reboot | T1529 | A3 |
 | Steal Web Session Cookie | T1539 | Mailbox Activity |
 | Create or Modify System Process Windows Service | T1543.003 | W5a |
@@ -2940,10 +3142,11 @@ Le tableau suivant récapitule les techniques ATT&CK déclarées dans le champ `
 | Unsecured Credentials | T1552 | A1, A5 |
 | Steal or Forge Kerberos Tickets Kerberoasting | T1558.003 | W7 |
 | Inter-Process Communication Named Pipes | T1559.001 | S3 |
-| Impair Defenses | T1562 | A10 |
+| Impair Defenses | T1562 | A10, SOC Watchdog |
 | Impair Defenses Disable or Modify Tools | T1562.001 | WD2, WD3, WD5 |
 | Impair Defenses Disable or Modify Cloud Firewall | T1562.007 | A4a, A4b |
 | Impair Defenses Disable Cloud Logs | T1562.008 | A8, M8 |
+| Protocol Tunneling | T1572 | Clone 530 |
 | Exfiltration Over Web Service | T1567 | M10, M13 *(non implémentable)* |
 
 ---

@@ -1,0 +1,3 @@
+30 0 * * * root /bin/sh /conf/suricata-nightly-fix.sh
+*/5 * * * * root /bin/sh /conf/soc-watchdog.sh
+0 5 * * 1 root /bin/sh /conf/suricata-nightly-fix.sh

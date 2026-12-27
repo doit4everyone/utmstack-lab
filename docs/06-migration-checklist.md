@@ -146,7 +146,7 @@ sleep 60
 ## 5. Services custom
 
 ```bash
-service suricata_syslog status      # Forwarding EVE JSON → port 7019
+service syslog-ng status            # Envoi d'eve.json → port 7019 (chapitre 02)
 service crowdsec_to_syslog status   # Forwarding décisions CrowdSec → port 7014
 service crowdsec status             # CrowdSec engine
 ```
@@ -183,4 +183,4 @@ logger -p local5.alert -t crowdsec 'CROWDSEC_BAN {"event_type":"ban","ip":"1.2.3
 
 > ℹ️ *Testé sur OPNsense 26.1 après migration depuis 25.7.11*
 
-> [← Retour à l'index](index.md)
+> [← Retour à l'index](../)

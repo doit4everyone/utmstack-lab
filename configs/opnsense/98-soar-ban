@@ -1,0 +1,39 @@
+#!/bin/sh
+# Hook de démarrage OPNsense : /usr/local/etc/rc.syshook.d/start/98-soar-ban
+# Copie de référence : /conf/98-soar-ban
+# Restaure depuis /conf les scripts, les crons et les règles que le système peut effacer.
+RULES="/usr/local/etc/suricata/opnsense.rules"
+INSTALLED="/usr/local/etc/suricata/installed_rules.yaml"
+
+# SOAR
+cp /conf/soar_ban.sh /usr/local/bin/soar_ban.sh && chmod +x /usr/local/bin/soar_ban.sh
+
+# suricata-update : script, cron, exclusions
+cp /conf/update-suricata-rules.sh /usr/local/bin/update-suricata-rules.sh && chmod +x /usr/local/bin/update-suricata-rules.sh
+cp /conf/suricata-update /etc/cron.d/suricata-update
+mkdir -p /var/lib/suricata/update
+cp /conf/suricata-update-disable.conf /var/lib/suricata/update/disable.conf
+grep -q "suricata\.rules" "$INSTALLED" || echo " - suricata.rules" >> "$INSTALLED"
+
+# Règles NF
+cp /conf/NF-Scanners.rules /conf/NF-local.rules /conf/NF-Suricata.rules "$RULES/"
+grep -q "NF-Scanners" "$INSTALLED" || echo " - NF-Scanners.rules" >> "$INSTALLED"
+grep -q "NF-local"    "$INSTALLED" || echo " - NF-local.rules"    >> "$INSTALLED"
+grep -q "NF-Suricata" "$INSTALLED" || echo " - NF-Suricata.rules" >> "$INSTALLED"
+
+# Suppressions : fichier, et directive threshold-file dans suricata.yaml
+cp /conf/threshold.config /usr/local/etc/suricata/threshold.config
+grep -q "threshold-file" /usr/local/etc/suricata/suricata.yaml || \
+  cp /conf/suricata.yaml /usr/local/etc/suricata/suricata.yaml
+
+# Règles locales et régénération des scanners (Modat, BinaryEdge)
+cp /conf/custom-rules-fix.sh /usr/local/bin/custom-rules-fix.sh && chmod +x /usr/local/bin/custom-rules-fix.sh
+cp /conf/custom.rules "$RULES/custom.rules"
+cp /conf/modat-rule-update.sh /usr/local/bin/modat-rule-update.sh && chmod +x /usr/local/bin/modat-rule-update.sh
+cp /conf/modat-rule-update /etc/cron.d/modat-rule-update
+cp /conf/binaryedge-rule-update.sh /usr/local/bin/binaryedge-rule-update.sh && chmod +x /usr/local/bin/binaryedge-rule-update.sh
+cp /conf/binaryedge-rule-update /etc/cron.d/binaryedge-rule-update
+
+# Redémarrage nocturne de Suricata et chien de garde (scripts lancés directement depuis /conf)
+cp /conf/suricata-drop-fix /etc/cron.d/suricata-drop-fix
+exit 0

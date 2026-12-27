@@ -30,6 +30,8 @@ description: "Guide complet installation UTMStack v11.2.8 Community Edition sous
 
 > ⚠️ **Mise à jour (21 novembre 2026) :** sur un nœud unique, OpenSearch finit par atteindre sa limite de 1000 shards et refuse alors de créer les index du jour, sans alerte visible. Voir la section [11. Limite de 1000 shards](#11-limite-de-1000-shards-sur-un-nœud-unique).
 
+> ⚠️ **Mise à jour (décembre 2026) :** les mises à jour automatiques d'UTMStack ont arrêté la réponse automatique du lab pendant 21 heures. Elles sont désormais désactivées et appliquées à la main : voir la section [12. Mettre à jour UTMStack à la main](#12-mettre-à-jour-utmstack-à-la-main).
+
 ## 📋 Table des matières
 
 1. [Paramètres de la machine virtuelle](#1-paramètres-de-la-machine-virtuelle)
@@ -48,6 +50,7 @@ description: "Guide complet installation UTMStack v11.2.8 Community Edition sous
 9. [Credentials](#9-credentials)
 10. [RAM minimum réelle : la leçon du 29 juin 2026](#10-ram-minimum-réelle--la-leçon-du-29-juin-2026)
 11. [Limite de 1000 shards sur un nœud unique](#11-limite-de-1000-shards-sur-un-nœud-unique)
+12. [Mettre à jour UTMStack à la main](#12-mettre-à-jour-utmstack-à-la-main)
 
 ---
 
@@ -379,17 +382,13 @@ systemctl stop UTMStackComponentsUpdater
 systemctl disable UTMStackComponentsUpdater
 ```
 
-Pour mettre à jour manuellement quand tu le décides : remonter temporairement la VM à 16 GB, puis lancer l'installeur existant :
+Pour mettre à jour quand tu le décides : remonter la VM à 16 GB, puis suivre la section [12](#12-mettre-à-jour-utmstack-à-la-main). Une fois la mise à jour terminée et le système stabilisé, redescendre la VM à 10 GB (étape 6.7).
 
-```bash
-/opt/utmstack/installer --install
-```
-
-L'installeur détecte l'installation existante et propose la mise à jour. Une fois terminée et le système stabilisé, redescendre la VM à 10 GB (étape 6.7).
+**C'est la stratégie retenue dans le lab depuis le 4 décembre 2026**, et la raison n'est plus seulement la mémoire : une mise à jour non choisie peut casser le SOAR sans prévenir ([chapitre 05](05-soar.md#le-contrôle-de-sécurité-de-la-v114-2836)).
 
 **Stratégie B : Allouer durablement 16 GB à la VM**
 
-Recommandé si l'hôte dispose de la RAM nécessaire pour les autres VMs du lab en plus de celle-ci. Laisse l'auto-updater fonctionner normalement en arrière-plan, sans intervention.
+Recommandé si l'hôte dispose de la RAM nécessaire pour les autres VMs du lab en plus de celle-ci. Laisse l'auto-updater fonctionner normalement en arrière-plan, sans intervention, mais les versions s'installent alors sans relecture des changements.
 
 ### Vérifier l'état du service avant de décider
 
@@ -473,6 +472,8 @@ La deuxième commande doit répondre `"failures":false`. ISM traite les index pa
 
 Résultat dans le lab : **379 shards actifs sur 1000**, une marge qui ne se remplit plus, puisque les index `v11-*` sont purgés par UTMStack et les journaux d'audit par ISM.
 
+> ℹ️ **Depuis la v11.4.7**, UTMStack porte lui-même la limite à 30 000 shards et retire les répliques de ses index sur un nœud unique. Les étapes 1 et 3 ne sont donc nécessaires que sur une version plus ancienne. La rétention des journaux d'audit (étape 2) reste utile.
+
 ### Ce qu'il faut retenir
 
 - Sur un nœud unique, les répliques ne servent à rien et consomment la moitié de la limite de shards.
@@ -481,4 +482,105 @@ Résultat dans le lab : **379 shards actifs sur 1000**, une marge qui ne se remp
 
 ---
 
-> [← Retour à l'index](index.md) | [→ Intégration Suricata](02-suricata.md)
+## 12. Mettre à jour UTMStack à la main
+
+Procédure utilisée dans le lab les 14, 22 et 25 décembre 2026, de la v11.4.2 à la v11.4.11. Compter 30 à 90 minutes. Toutes les commandes se lancent en root sur le serveur UTMStack.
+
+### Ce qu'il faut savoir
+
+- `UTMStackComponentsUpdater` reste désactivé. On le démarre seulement le temps de la mise à jour.
+- **Le serveur de l'éditeur choisit la version suivante**, une à la fois ou avec un saut (11.4.2 → 11.4.8 le 22 décembre). Compter environ 10 minutes par version.
+- Quand le journal affiche `Update available`, la mise à jour est déjà enregistrée : arrêter le service ne l'annule pas. **Le snapshot est la seule protection**, notamment contre un passage non voulu en v12, dont la migration ne reprend ni les flows SOAR ni les visualisations.
+- Journal : `/utmstack/updates/logs/utmstack-updater.log`.
+
+### 12.1 Préparer
+
+1. Lire les notes des versions sur la [page GitHub d'UTMStack](https://github.com/utmstack/UTMStack/releases).
+2. Prendre un snapshot de la VM.
+3. Vérifier l'état de départ :
+
+{% raw %}
+```bash
+docker service ls --format '{{.Name}} {{.Replicas}}'     # 9 services en 1/1
+utmstack_installer --version
+```
+{% endraw %}
+
+> ⚠️ Si `AirGap mode detected` s'affiche, le réseau n'est pas encore prêt. Attendre quelques minutes et relancer la commande avant de continuer.
+
+### 12.2 Mettre le SOAR en pause
+
+Chaque version redémarre le backend, qui rejouerait les alertes ouvertes (chapitre 05) :
+
+```bash
+PSQL="docker exec -i $(docker ps -qf name=utmstack_postgres) psql -U postgres -d utmstack"
+$PSQL -c "UPDATE utm_alert_response_rule SET rule_active = false WHERE id IN (5000, 5001, 5002);"
+```
+
+### 12.3 Appliquer
+
+Dans un premier terminal, suivre le journal :
+
+```bash
+tail -F /utmstack/updates/logs/utmstack-updater.log | grep --line-buffered -E 'Update available|Applying pending|Successfully applied|error'
+```
+
+Dans un second :
+
+```bash
+systemctl start UTMStackComponentsUpdater
+```
+
+| Message | Réaction |
+|---|---|
+| `could not reload the panel's nginx … service update paused` | attendu à chaque version, ne rien faire |
+| `error applying setup … exit status 7` | OpenSearch n'était pas prêt ; le service réessaie seul. Arrêter si l'erreur revient deux fois sur la même version |
+| `Successfully applied update` de la version visée | `systemctl stop UTMStackComponentsUpdater` tout de suite |
+| `Update available: v12.` | arrêter le service et revenir au snapshot |
+| Rien pendant 15 minutes | le serveur ne propose rien : voir 12.5 |
+
+### 12.4 Relancer le SOAR et contrôler
+
+`utmstack-pre-restart.sh` ([chapitre 05](05-soar.md#script-utmstack-pre-restartsh)) ferme les alertes des flows arrivées entre-temps, redémarre le backend une dernière fois, puis réactive les flows. (Dans le lab, ces étapes ont été faites à la main ; le script fait la même chose, avec un redémarrage de plus.) Ensuite :
+
+{% raw %}
+```bash
+systemctl is-enabled UTMStackComponentsUpdater     # disabled
+utmstack_installer --version
+docker service ls --format '{{.Name}} {{.Replicas}} {{.Image}}'
+docker exec -i $(docker ps -qf name=utmstack_node1 | head -1) curl -sk -K - \
+  'https://localhost:9200/_cluster/health?filter_path=status,active_shards,unassigned_shards' < /root/.os.curl; echo
+docker service logs --since 40m utmstack_backend 2>&1 | grep -ciE 'skipping alert|refusing to interpolate'     # 0
+```
+{% endraw %}
+
+- OpenSearch peut rester **rouge** plusieurs minutes, le temps de rouvrir ses index, puis passer au **jaune**. Le jaune est l'état normal du lab : deux index système `.opendistro-*` gardent une réplique non placée.
+- Vérifier que les règles natives désactivées le sont toujours, que les règles du lab sont actives et que les visualisations s'affichent.
+- **Le SOAR n'est validé que par un cas réel** : une nouvelle ligne `START` suivie de `BAN` ou `SKIP` dans `/var/log/soar_ban.log`, sur OPNsense.
+
+Prendre enfin un nouveau snapshot de l'état validé.
+
+### 12.5 Quand le serveur ne propose rien
+
+Le serveur de l'éditeur mémorise les mises à jour déjà livrées, sans connaître la version réellement installée. Après un retour à un snapshot plus ancien, il croit donc l'instance à jour, et le journal reste vide. Constaté le 25 décembre 2026.
+
+L'installateur prévoit une application hors ligne. Exemple pour la v11.4.11 :
+
+```bash
+V=v11.4.11
+systemctl stop UTMStackComponentsUpdater
+cp -p /usr/local/bin/utmstack_installer /root/utmstack_installer.avant-maj
+cp -p /utmstack/updates/version.json /root/version.json.avant-maj
+curl -fL -o /root/installer-$V https://github.com/utmstack/UTMStack/releases/download/$V/installer
+file /root/installer-$V          # exécutable ELF 64 bits attendu, pas une page HTML
+install -m 755 /root/installer-$V /usr/local/bin/utmstack_installer
+sed -i -E "s/\"version\": *\"v11[.0-9]*\"/\"version\": \"$V\"/" /utmstack/updates/version.json
+echo "{\"id\":\"offline\",\"version\":\"$V\",\"edition\":\"community\",\"changelog\":\"Application manuelle\",\"update_locks\":\"\"}" > /utmstack/updates/pending-updates.json
+systemctl start UTMStackComponentsUpdater
+```
+
+> ⚠️ **Attendre qu'OpenSearch soit jaune avant de démarrer le service.** Sinon, l'application échoue avec `opensearch not ready`, et le service efface le fichier en attente sans réessayer. Il faut alors arrêter le service, attendre le jaune, recréer `pending-updates.json` et recommencer.
+
+---
+
+> [← Retour à l'index](../) | [→ Intégration Suricata](02-suricata.md)

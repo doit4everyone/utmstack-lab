@@ -178,7 +178,7 @@ Les trous qui comptent sont comblés par des règles locales dans `custom.rules`
 2. **Une plage de SID réservée et vérifiée libre avant usage** : 1000048 à 1000050 pour les règles fixes, 1000060 à 1000079 pour les lots BinaryEdge.
 3. **Un libellé commun**, `CUSTOM DROP - <organisation> scanner`, qui permet de les filtrer ensemble dans UTMStack sans confondre avec les autres règles locales.
 4. **Pas de recouvrement inutile avec NF** pour les règles fixes : seules les adresses absentes des règles NF y figurent.
-5. **Test avant installation** avec `suricata -T -S <fichier>`, puis installation par `custom-rules-fix.sh`, qui copie `/conf/custom.rules` vers le fichier actif et recharge Suricata.
+5. **Test avant installation** avec `suricata -T -S <fichier>`, puis ajout dans `/conf/custom.rules`, la copie de référence. Les règles sont prises en compte au redémarrage suivant de Suricata : chaque nuit à 0 h 30, le lundi à 5 h, ou tout de suite avec `sh /conf/suricata-nightly-fix.sh` ([chapitre 07, partie 7](07-custom-rules.html#partie-7--un-seul-redémarrage-nocturne-et-un-chien-de-garde)).
 
 Avant de réserver une plage :
 
@@ -211,7 +211,7 @@ Le script [`scripts/modat-rule-update.sh`](https://github.com/doit4everyone/utms
 1. télécharge la liste officielle ;
 2. la valide : au moins 10 lignes, chaque ligne est un CIDR valide ;
 3. génère la règle et la teste avec `suricata -T -S` ;
-4. ne remplace la ligne 1000048 dans `/conf/custom.rules` que si la liste a changé, puis lance `custom-rules-fix.sh` ;
+4. ne remplace la ligne 1000048 dans `/conf/custom.rules` que si la liste a changé, puis lance `custom-rules-fix.sh`, qui copie le fichier sans recharger Suricata ;
 5. en cas d'erreur, garde l'ancienne règle et l'écrit dans `/var/log/modat-rule-update.log` et dans syslog (`modat-rule`).
 
 Cron : `/conf/modat-rule-update`, copié dans `/etc/cron.d/` par le hook `98-soar-ban` :
@@ -219,6 +219,8 @@ Cron : `/conf/modat-rule-update`, copié dans `/etc/cron.d/` par le hook `98-soa
 ```
 30 4 * * 1 root /usr/local/bin/modat-rule-update.sh
 ```
+
+La nouvelle règle est chargée par le redémarrage du lundi à 5 h, commun à toutes les mises à jour hebdomadaires. Prérequis : `custom-rules-fix.sh` et `suricata-nightly-fix.sh`, installés au chapitre 07.
 
 Installation, dans `sh` sur OPNsense :
 
@@ -228,9 +230,10 @@ chmod 755 /conf/modat-rule-update.sh
 echo '30 4 * * 1 root /usr/local/bin/modat-rule-update.sh' > /conf/modat-rule-update
 cp /conf/modat-rule-update.sh /usr/local/bin/ && cp /conf/modat-rule-update /etc/cron.d/
 /usr/local/bin/modat-rule-update.sh; tail -2 /var/log/modat-rule-update.log
+sh /conf/suricata-nightly-fix.sh
 ```
 
-Lignes à ajouter dans le hook `/usr/local/etc/rc.syshook.d/start/98-soar-ban`, avant `exit 0` :
+Lignes du hook `/usr/local/etc/rc.syshook.d/start/98-soar-ban`, déjà présentes dans [la version du dépôt](https://github.com/doit4everyone/utmstack-lab/blob/main/configs/opnsense/98-soar-ban) :
 
 ```sh
 cp /conf/modat-rule-update.sh /usr/local/bin/modat-rule-update.sh && chmod +x /usr/local/bin/modat-rule-update.sh
@@ -285,9 +288,10 @@ echo '40 4 * * 1 root /usr/local/bin/binaryedge-rule-update.sh' > /conf/binaryed
 cp /conf/binaryedge-rule-update.sh /usr/local/bin/ && cp /conf/binaryedge-rule-update /etc/cron.d/
 /usr/local/bin/binaryedge-rule-update.sh; tail -2 /var/log/binaryedge-rule-update.log
 grep -c 'CUSTOM DROP - BinaryEdge' /conf/custom.rules
+sh /conf/suricata-nightly-fix.sh
 ```
 
-La commande `sed` duplique dans le hook chaque ligne Modat en version BinaryEdge. Le cron passe le lundi à 4 h 40, dix minutes après Modat.
+La commande `sed` duplique dans le hook chaque ligne Modat en version BinaryEdge. Le cron passe le lundi à 4 h 40, dix minutes après Modat et vingt minutes avant le redémarrage de Suricata. Avec le hook du dépôt, la commande `sed` est inutile : ses lignes BinaryEdge y sont déjà.
 
 ---
 
@@ -313,7 +317,7 @@ Après avoir écrit ces deux lignes complètes dans `/tmp/new.rules`, test puis 
 
 ```sh
 suricata -T -c /usr/local/etc/suricata/suricata.yaml -S /tmp/new.rules > /dev/null 2>&1 && echo TEST_OK
-cp /conf/custom.rules /conf/custom.rules.prec && cat /tmp/new.rules >> /conf/custom.rules && /usr/local/bin/custom-rules-fix.sh
+cp /conf/custom.rules /conf/custom.rules.prec && cat /tmp/new.rules >> /conf/custom.rules && sh /conf/suricata-nightly-fix.sh
 ```
 
 Ces deux règles sont fixes : la page Censys est à revérifier de temps en temps, à la main.

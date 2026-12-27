@@ -1,6 +1,6 @@
 ---
 title: "Intégration Suricata OPNsense → UTMStack | DoIt4Everyone"
-description: "Procédure d'intégration Suricata dans UTMStack v11.2.8 via syslog-ng natif. Pipeline OPNsense → agent Windows port 7019, source file() native, haute performance."
+description: "Procédure d'intégration Suricata dans UTMStack v11 via syslog-ng natif : cartes VMXNET3 et mémoire pour le mode IPS, clé abuse.ch. Pipeline OPNsense → agent Windows port 7019, source file() native, haute performance."
 lang: fr
 ---
 <style>
@@ -122,6 +122,41 @@ tcpdump -eni vmx0 -c 5 'not ip and not ip6 and not arp'
 ```
 
 Suricata doit tourner avec `--netmap`, et `tcpdump` ne doit rien capturer en une minute (interrompre par Ctrl+C). Côté WAN, des trames non IP légitimes peuvent apparaître : HomePlug AV (ethertype `0x88e1`, adaptateurs CPL) et LLDP.
+
+---
+
+## Mémoire de la VM OPNsense
+
+La VM du lab dispose de **8 Go** depuis le 25 décembre 2026. À 4 Go, Suricata occupait 2,9 Go et le système utilisait 4 Go de swap un peu plus d'une heure après le démarrage. En régime normal, Suricata tient dans environ 2 Go : c'est le **rechargement à chaud** des règles qui coûte cher, parce qu'il construit un second moteur sans rendre la mémoire du premier (6,2 Go mesurés après un rechargement).
+
+Même avec 8 Go, plusieurs rechargements rapprochés ont fini par faire tuer Suricata et CrowdSec par le système, le 26 décembre. La règle retenue : **un seul redémarrage par nuit, pas de rechargements en série**. Le script et l'explication complète sont au [chapitre 07](07-custom-rules.md#partie-7--un-seul-redémarrage-nocturne-et-un-chien-de-garde).
+
+Pour surveiller :
+
+```sh
+swapinfo -h
+dmesg | grep 'was killed'
+```
+
+La seconde commande ne doit rien renvoyer.
+
+---
+
+## Règles abuse.ch : une clé est obligatoire
+
+Depuis le 21 octobre 2026, abuse.ch exige une clé d'accès gratuite (Auth-Key) pour télécharger ThreatFox et URLhaus. Sans elle, le téléchargement échoue chaque nuit, et OPNsense continue avec les anciens fichiers **sans le signaler dans l'interface**. Dans le lab, ces règles sont restées figées deux mois.
+
+1. Créer un compte sur [auth.abuse.ch](https://auth.abuse.ch/), puis générer la clé (« Generate Key »).
+2. OPNsense 26.7.8 ou plus récent : Services → Intrusion Detection → Administration → **Download**, champ `abuse_ch.token`.
+3. Lancer « Download & Update Rules », puis vérifier la date en tête des fichiers :
+
+```sh
+grep -m1 'Last updated' /usr/local/etc/suricata/rules/abuse.ch.*.rules
+```
+
+> ⚠️ **La clé apparaît en clair dans le journal système d'OPNsense**, dans l'adresse de téléchargement. La masquer avant de partager un extrait : `sed -E 's#exports/[^/]+/#exports/CLE/#'`.
+
+> ℹ️ **URLhaus est désactivé dans le lab.** Son fichier est passé d'environ 21 Mo à 177 Mo, et le serveur coupe souvent les gros transferts. ThreatFox (41 Mo) est conservé, même si son téléchargement échoue aussi de temps en temps : le fichier précédent reste alors en place.
 
 ---
 
@@ -346,7 +381,7 @@ Dans UTMStack → **Log Explorer** → filtre `dataType: suricata` : l'événeme
 
 ---
 
-> ℹ️ *Testé sur OPNsense 26.1, UTMStack v11.2.8, agent Windows v11.1.4, syslog-ng 4.x. Section VMXNET3 : OPNsense 26.7.9 et 26.7.10p1, VMware Workstation, décembre 2026.*
+> ℹ️ *En service sur OPNsense 26.7.11, Suricata 8.0.9 et UTMStack v11.4.11, décembre 2026. Pipeline testé à l'origine sur OPNsense 26.1 et UTMStack v11.2.8 ; section VMXNET3 : OPNsense 26.7.9 et 26.7.10p1.*
 
 ---
 

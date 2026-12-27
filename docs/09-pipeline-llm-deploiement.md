@@ -338,8 +338,9 @@ Trois inscriptions gratuites, aucune carte bancaire requise :
 | AbuseIPDB | [abuseipdb.com/register](https://www.abuseipdb.com/register) | Account → API → Create Key |
 | GreyNoise Community | [viz.greynoise.io/signup](https://viz.greynoise.io/signup) | Avatar → Account Settings → API Key |
 | AlienVault OTX | [otx.alienvault.com/signup](https://otx.alienvault.com/signup) | Settings → API Integration |
+| ThreatFox (abuse.ch) | [auth.abuse.ch](https://auth.abuse.ch/) | Profil → « Auth-Key » |
 
-ThreatFox (abuse.ch) ne nécessite aucune inscription : API publique.
+> ⚠️ **ThreatFox exige une clé, contrairement à ce qu'indiquait ce guide.** L'API d'abuse.ch demande depuis le 30 juin 2025 un en-tête HTTP `Auth-Key`. Les workflows n8n du dépôt ne l'envoient pas encore, et le nœud « ThreatFox Check » continue sans erreur visible quand l'appel est refusé. Après l'import, ouvrir ce nœud, activer **Send Headers** et ajouter l'en-tête `Auth-Key` avec votre clé.
 
 > ⚠️ Quotas gratuits à surveiller : AbuseIPDB 1000 lookups/jour, GreyNoise Community ~50-100/jour. Le pipeline limite volontairement les lookups aux IP des signaux prioritaires et des signatures non classées, pas à toutes les IP du rapport, pour rester large de ces quotas.
 

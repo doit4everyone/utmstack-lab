@@ -55,7 +55,7 @@ Ce chapitre documente l'ensemble des sources de logs connectées au SIEM UTMStac
    - [8.3 Mécanisme de création d'incidents](#83-mécanisme-de-création-dincidents)
    - [8.4 Mécanisme des Echoes](#84-mécanisme-des-echoes)
    - [8.5 Exemple d'analyse : Mistral Small](#85-exemple-danalyse--mistral-small)
-   - [8.6 Comparaison SOC AI natif vs Pipeline n8n](#86-comparaison-soc-ai-natif-vs-pipeline-n8n)
+   - [8.6 Comparaison SOC AI natif vs Pipeline n8n](#86-comparaison-soc-ai-natif-vs-pipeline-n8n-custom)
 9. [Index OpenSearch : Structure des données](#9-index-opensearch--structure-des-données)
 
 ---
@@ -71,8 +71,8 @@ Le lab UTMStack collecte des logs depuis sept sources distinctes, chacune utilis
 | docker-services (Ubuntu) | Agent Linux UTMStack | `v11-log-linux-*` | ✅ All connected |
 | UTMStack lui-même | Collecteur UTMStack | `v11-log-utmstack-*` | ✅ All connected |
 | Microsoft 365 / Entra ID | API O365 Management | `v11-log-o365-*` | ✅ All connected |
-| Azure Activity Log | Event Hub | `v11-log-azure-*` | ✅ All connected |
-| Azure Event Grid | Event Hub | `v11-log-azure-*` | ✅ All connected |
+| Azure Activity Log | Event Hub | `v11-log-azure-*` | ⏸️ Désactivé (coût) |
+| Azure Event Grid | Event Hub | `v11-log-azure-*` | ⏸️ Désactivé (coût) |
 
 > ℹ️ OPNsense (10.100.1.254) remonte deux types de logs distincts : `suricata` (alertes IDS) et `syslog` (logs système OPNsense), tous deux visibles dans Data Sources.
 
@@ -142,7 +142,7 @@ L'agent UTMStack collecte nativement les canaux Windows suivants sans configurat
 | Event ID | Description | Criticité | Testé |
 |---|---|---|---|
 | 1116 | Malware détecté | HIGH | ✅ EICAR test |
-| 1117 | Malware remédiéi (quarantaine/suppression) | INFO | ✅ EICAR test |
+| 1117 | Malware remédié (quarantaine/suppression) | INFO | ✅ EICAR test |
 | 1118 | Remédiation échouée : malware toujours présent | CRITICAL | ⚠️ Non testé |
 | 5001 | Protection temps réel désactivée | HIGH | ⚠️ Bloqué Tamper Protection |
 | 5007 | Configuration modifiée (exclusions...) | HIGH | ✅ MDM-WIN11-01 |
@@ -180,6 +180,8 @@ docker service update --force utmstack_event-processor-worker
 sleep 30
 docker service update --force utmstack_event-processor-manager
 ```
+
+> ⚠️ **Vérifier que la règle est active** : en décembre 2026, une règle importée dans l'interface est arrivée **inactive**. Contrôle et correction au [chapitre 11](11-correlations-yaml.html#après-un-import--vérifier-que-la-règle-est-active).
 
 > ℹ️ **Stabilité** : les règles importées via l'UI (`system_owner = false`) ne sont **pas** réinitialisées au redémarrage des conteneurs UTMStack, contrairement aux règles natives. Le redémarrage ci-dessus n'est nécessaire qu'une seule fois, au moment de l'import.
 

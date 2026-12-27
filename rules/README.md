@@ -2,7 +2,7 @@
 
 Règles de corrélation personnalisées pour UTMStack v11, développées et testées en conditions réelles dans le cadre du projet [UTMStack Lab](https://doit4everyone.github.io/utmstack-lab/).
 
-> ⚠️ **Version de référence : UTMStack v11.3.0.** Cette version remplace le sac de champs `log.*` par `event.*` (indexé en `flat_object` dans OpenSearch). Toutes les règles de ce dossier ont été migrées en `event.*` et revalidées en novembre 2026, sauf la série Azure (voir plus bas). Les règles écrites pour v11.2 (`log.*`) ne matchent plus rien en v11.3.0 : elles restent disponibles dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final).
+> ⚠️ **Version de référence : UTMStack v11.3.0.** Le lab tourne en v11.4.11 depuis décembre 2026, avec les mêmes règles. Cette version remplace le sac de champs `log.*` par `event.*` (indexé en `flat_object` dans OpenSearch). Toutes les règles de ce dossier ont été migrées en `event.*` et revalidées en novembre 2026, sauf la série Azure (voir plus bas). Les règles écrites pour v11.2 (`log.*`) ne matchent plus rien en v11.3.0 : elles restent disponibles dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final).
 
 ## Structure
 
@@ -14,7 +14,8 @@ rules/
 ├── linux/               → événements auditd
 ├── microsoft-365/       → journaux O365, Entra ID, Exchange, Purview
 ├── azure/               → Azure Activity Log et Event Grid (non revalidées)
-├── suricata/            → clones de règles natives Suricata
+├── suricata/            → clones de règles natives Suricata et déclencheur du flow SOAR 5002
+├── soar/                → déclencheur du flow SOAR 5001, connexions sortantes, chien de garde
 ├── pipeline/            → supervision du pipeline SOC (heartbeat)
 └── retirees/            → règles retirées en v11.3.0, conservées pour référence
 ```
@@ -29,6 +30,8 @@ rules/
    sleep 30
    docker service update --force utmstack_event-processor-manager
    ```
+
+4. **Vérifier que la règle est active.** En v11.4.11, une règle importée est arrivée inactive, sans message. Contrôle et activation : [chapitre 11](https://doit4everyone.github.io/utmstack-lab/docs/11-correlations-yaml.html#après-un-import--vérifier-que-la-règle-est-active).
 
 > ℹ️ **Persistance** : les règles importées (`system_owner = false`) ne sont pas réécrites au redémarrage. Le backend v11.3.0 resynchronise seulement les règles natives depuis ses propres YAML, en conservant leur statut actif ou inactif.
 
@@ -133,7 +136,17 @@ Légende : ✅ validée en v11.3.0 par un test réel ; 🔵 validée en passif (
 | [suricata-high-lab.yml](suricata/suricata-high-lab.yml) | ✅ | Clone de la règle native 875 |
 | [suricata-portscan-lab.yml](suricata/suricata-portscan-lab.yml) | ✅ | Clone de la règle native 525 |
 | [suricata-tunneling-lab.yml](suricata/suricata-tunneling-lab.yml) | ✅ | Clone de la règle native 530 |
-| [suricata-inbound-ban-lab.yml](suricata/suricata-inbound-ban-lab.yml) | ✅ | Déclencheur du flow SOAR 5002 : attaques entrantes laissées passer sur le WAN ([chapitre 05](https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html)) |
+| [suricata-inbound-ban-lab.yml](suricata/suricata-inbound-ban-lab.yml) | ✅ | Déclencheur du flow SOAR 5002 : attaques entrantes laissées passer sur le WAN, signatures `ET EXPLOIT` comprises depuis le 25 décembre 2026 |
+
+### SOAR et chien de garde
+
+| Fichier | Statut | Notes |
+|---|---|---|
+| [suricata-network-anomaly.yml](soar/suricata-network-anomaly.yml) | ✅ | Déclencheur du flow SOAR 5001. Ne pas la renommer : le flow la reconnaît à son nom |
+| [soar-outbound-malicious-ip.yml](soar/soar-outbound-malicious-ip.yml) | ✅ | Poste interne qui contacte une adresse signalée : alerte à examiner, sans bannissement |
+| [soc-watchdog.yml](soar/soc-watchdog.yml) | ✅ | Suricata, CrowdSec ou son module de blocage arrêté sur OPNsense ([chapitre 07](https://doit4everyone.github.io/utmstack-lab/docs/07-custom-rules.html)) |
+
+> ⚠️ Les règles des flows 5001 et 5002 n'excluent plus que la plage privée 172.16.0.0/12. Les versions antérieures au 25 décembre 2026 ignoraient toutes les adresses en `172.`, y compris publiques.
 
 ### Supervision du pipeline
 
@@ -177,7 +190,7 @@ Puis redémarrer les event-processors (voir « Procédure d'import »). Toujours
 
 | Clone | Règle native désactivée | Exclusion ajoutée |
 |---|---|---|
-| [suricata-medium-lab.yml](suricata/suricata-medium-lab.yml) | Medium level Suricata alert (876) | Trafic entrant vers le WAN déjà bloqué par Suricata, trafic Microsoft Delivery Optimization, réponses 403 du reverse proxy (sid 2101201), requêtes du pipeline SOC vers Ollama (port 11434), signatures bannies par le flow SOAR 5002 ; `adversary: origin` au lieu de `target` |
+| [suricata-medium-lab.yml](suricata/suricata-medium-lab.yml) | Medium level Suricata alert (876) | Trafic entrant vers le WAN déjà bloqué par Suricata, trafic Microsoft Delivery Optimization, réponses 403 du reverse proxy (sid 2101201), requêtes du pipeline SOC vers Ollama (port 11434), signatures bannies par le flow SOAR 5002 (sauf `ET EXPLOIT`, qui reste visible) ; `adversary: origin` au lieu de `target` ; une alerte par couple d'adresses |
 | [suricata-high-lab.yml](suricata/suricata-high-lab.yml) | High level Suricata alert (875) | Trafic entrant vers le WAN déjà bloqué par Suricata |
 | [suricata-portscan-lab.yml](suricata/suricata-portscan-lab.yml) | Port Scan Detection (525) | Trafic entrant vers le WAN déjà bloqué par Suricata |
 | [suricata-tunneling-lab.yml](suricata/suricata-tunneling-lab.yml) | Tunneling Detection (530) | Tout le trafic à destination du WAN : un tunnel concerne un hôte interne qui sort, pas une sonde entrante |
@@ -210,7 +223,7 @@ Un ServicePrincipal compromis peut effectuer les mêmes opérations qu'un Servic
 
 Avant d'écrire une règle native en double, vérifier ce que couvrent les règles natives : la v11.3.0 en a ajouté beaucoup, et plusieurs règles de ce dossier ont été retirées pour cette raison.
 
-## Contraintes du moteur v11.3.0 (constatées dans le lab)
+## Contraintes du moteur depuis la v11.3.0 (constatées dans le lab)
 
 | Contrainte | Conséquence |
 |---|---|
@@ -223,6 +236,7 @@ Avant d'écrire une règle native en double, vérifier ce que couvrent les règl
 | `UserKey` O365 | Celle d'Exchange (PUID) diffère de celle d'Entra (ID d'objet) : entre workloads, relier par l'UPN |
 | Parenthèses avec `\|\|` | Fonctionnent en v11.3.0 (constat de v11.2 requalifié) |
 | Disjoncteur (« Circuit Breaker ») | Une règle qui échoue 5 fois est coupée temporairement et génère une alerte « Circuit Breaker: <nom> », sans le message d'erreur |
+| Protection contre les avalanches (depuis la v11.3.2) | Une règle qui produit plus de 50 alertes non regroupées depuis une même source est désactivée : renseigner `deduplicateBy` pour les règles bavardes |
 | Renommage Windows | `event.data.TargetSid` devient `event.eventDataTargetSid` (seul renommage touchant ces règles) |
 | Sysmon 1 filtré par l'agent UTMStack | Utiliser le 4688 avec la ligne de commande |
 | `GrantedAccess` en décimal | Convertir les valeurs hexadécimales des règles Sysmon publiques |

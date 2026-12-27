@@ -256,7 +256,7 @@ La méthode pour l'étendre à un autre lab est la même : **observer les signat
 
 > ⚠️ **Cette liste vit, elle n'est jamais figée.** Chaque nouvelle source de données (agent Windows plus riche, intégration O365, tests offensifs Kali) fait apparaître des signatures que la liste actuelle ne couvre pas : elles tombent alors par défaut en INDÉTERMINÉ, visibles mais non priorisées automatiquement. C'est un filet de sécurité, pas un défaut : mieux vaut une signature ignorée du tri mais visible, qu'une signature mal classée silencieusement. La liste doit être revue à chaque élargissement significatif du périmètre de collecte.
 >
-> Ce lab prévoit justement plusieurs élargissements à court terme : intégrations Office 365/Azure (voir [chapitre Intégrations](https://doit4everyone.github.io/utmstack-lab/docs/10-integrations.html)) et tests offensifs avec Kali Linux. **Une version mise à jour de `TERMES_SIGNAL`/`BRUIT`/`CONTROLE`, enrichie avec les signatures découvertes lors de ces deux chantiers, sera publiée dans le dépôt une fois ces tests réalisés.** En attendant, la liste fournie ici reste la version validée sur le périmètre réseau/Suricata uniquement.
+> Ce lab prévoit justement plusieurs élargissements à court terme : intégrations Office 365/Azure (voir [chapitre Intégrations](https://doit4everyone.github.io/utmstack-lab/docs/10-integrations-agents.html)) et tests offensifs avec Kali Linux. **Une version mise à jour de `TERMES_SIGNAL`/`BRUIT`/`CONTROLE`, enrichie avec les signatures découvertes lors de ces deux chantiers, sera publiée dans le dépôt une fois ces tests réalisés.** En attendant, la liste fournie ici reste la version validée sur le périmètre réseau/Suricata uniquement.
 
 ### Exemple vécu : une nouvelle source de bruit, en conditions réelles
 
@@ -287,7 +287,7 @@ La confirmation est venue bien plus tard, une fois le pipeline stabilisé : les 
 
 ## 5. Enrichissement threat intelligence
 
-Une fois le tri et la rédaction stabilisés, la limite suivante est apparue : le rapport nommait une menace sans jamais dire si l'IP source avait une réputation connue. Quatre feeds gratuits ont été intégrés (**AbuseIPDB**, **GreyNoise Community**, **AlienVault OTX** et **ThreatFox**, d'abuse.ch, sans clé requise), appliqués uniquement aux IP des signaux prioritaires et des signatures non classées, pour préserver les quotas gratuits (1000 lookups/jour AbuseIPDB, ~50-100/jour GreyNoise).
+Une fois le tri et la rédaction stabilisés, la limite suivante est apparue : le rapport nommait une menace sans jamais dire si l'IP source avait une réputation connue. Quatre feeds gratuits ont été intégrés (**AbuseIPDB**, **GreyNoise Community**, **AlienVault OTX** et **ThreatFox**, d'abuse.ch), appliqués uniquement aux IP des signaux prioritaires et des signatures non classées, pour préserver les quotas gratuits (1000 lookups/jour AbuseIPDB, ~50-100/jour GreyNoise).
 
 Feeds volontairement écartés : Shodan/Censys (redondant avec la géolocalisation déjà native dans UTMStack), VirusTotal (quota trop restrictif pour un usage batch), MISP (pertinent mais trop lourd à déployer et alimenter pour ce lab).
 
@@ -471,7 +471,7 @@ Ce chantier reste ouvert. Une fois implémenté, cette section sera mise à jour
 
 ### Autre chantier hors périmètre de ce chapitre
 
-L'intégration Office 365/Purview comme source d'alertes supplémentaire pour UTMStack est couverte dans le [chapitre Intégrations](https://doit4everyone.github.io/utmstack-lab/docs/10-integrations.html) : une fois ces logs actifs, la liste `TERMES_SIGNAL` de ce pipeline devra être enrichie en conséquence (voir la note à ce sujet plus haut dans cette page).
+L'intégration Office 365/Purview comme source d'alertes supplémentaire pour UTMStack est couverte dans le [chapitre Intégrations](https://doit4everyone.github.io/utmstack-lab/docs/10-integrations-agents.html) : une fois ces logs actifs, la liste `TERMES_SIGNAL` de ce pipeline devra être enrichie en conséquence (voir la note à ce sujet plus haut dans cette page).
 
 ---
 
@@ -672,7 +672,7 @@ Le mécanisme complet a été testé de bout en bout, alerte forcée à l'appui 
 - **Pas de détection de chaîne d'exploitation avant l'ajout de la section 6**, et même avec, la corrélation reste simple (récurrence d'IP sur 30 jours), pas une vraie modélisation comportementale
 - **Dépendance forte à `TERMES_SIGNAL`/`BRUIT`/`CONTROLE`** : une liste de mots-clés maintenue à la main, qui doit être enrichie à chaque nouvelle source de données (Kali red team, O365, Azure) sous peine de laisser passer des signatures inconnues en zone grise
 - **Les événements Microsoft Defender ne sont pas encore corrélés** : un test EICAR confirme que Defender détecte et que l'agent UTMStack remonte bien l'événement dans les logs bruts (`v11-log-*`, canal `Microsoft-Windows-Windows Defender/Operational`), mais aucune règle de corrélation UTMStack native ne promeut cet événement en alerte (`v11-alert-*`). Un chantier de règle de corrélation dédiée reste à faire
-- **ThreatFox reste silencieux sur les cas testés** : probablement normal (base spécialisée malware, toutes les IP n'y figurent pas), non confirmé de façon exhaustive
+- **ThreatFox reste silencieux sur les cas testés** : l'explication la plus probable, trouvée en décembre 2026, est l'absence de clé. L'API d'abuse.ch exige un en-tête `Auth-Key` que les workflows publiés n'envoient pas, et le nœud masque l'erreur. Correction décrite dans le [guide de déploiement](09-pipeline-llm-deploiement.md#6-comptes-api-threat-intelligence), pas encore vérifiée dans le lab
 - **Aucune détection croisée IP source/cible à travers les règles de corrélation** : le pipeline déterministe repère une IP à la fois source et cible *au sein d'une même signature* (garde-fou NAT), mais pas quand cette même IP apparaît comme source d'une règle et cible d'une autre, dispersée dans le rapport. Un cas réel (`147.185.132.63`, bloqué en entrée par une règle DShield et cible d'un trafic sortant du LAN sur une autre règle) n'a été repéré que par une analyse libre complémentaire, jamais par le tri déterministe. Chantier différé, voir ci-dessous
 
 ### Chantiers de durcissement volontairement différés

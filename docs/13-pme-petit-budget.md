@@ -104,7 +104,7 @@ Un SIEM détecte, il ne protège pas. Un scanner n'est un danger que s'il trouve
 
 Le SOAR remplace l'humain pour les réactions répétitives et sans ambiguïté, pas pour le jugement. Un compte qui se connecte depuis un pays inhabituel demande de comprendre le contexte avant d'agir : l'automatiser, c'est risquer de bloquer un client ou son propre accès. C'est pourquoi le SOAR du lab ignore les adresses privées par conception.
 
-Surtout, **un SOAR peut tomber en panne sans prévenir**. Le lab l'a vécu en décembre 2026 : un contrôle de sécurité ajouté dans UTMStack v11.4 a désactivé les bannissements sans aucun message d'erreur, pendant qu'un script de fermeture des alertes continuait à les marquer comme traitées. Tout semblait en ordre alors que plus rien n'était bloqué. Un SOAR en panne est pire que pas de SOAR, parce qu'on se croit protégé. Le même risque a été traité pour le pipeline d'IA locale au [chapitre 09](09-pipeline-llm.md#11-supervision-du-pipeline--détecter-la-panne-silencieuse).
+Surtout, **un SOAR peut tomber en panne sans prévenir**. Le lab l'a vécu en décembre 2026 : un contrôle de sécurité ajouté dans UTMStack v11.4 a désactivé les bannissements sans aucun message d'erreur, pendant qu'un script de fermeture des alertes continuait à les marquer comme traitées. Tout semblait en ordre alors que plus rien n'était bloqué. Un SOAR en panne est pire que pas de SOAR, parce qu'on se croit protégé. Trois semaines plus tard, la détection elle-même s'est arrêtée pendant 19 heures, tuée par un manque de mémoire sur le pare-feu, sans la moindre alerte ([chapitre 07](07-custom-rules.md#partie-7--un-seul-redémarrage-nocturne-et-un-chien-de-garde)). Le même risque a été traité pour le pipeline d'IA locale au [chapitre 09](09-pipeline-llm.md#11-supervision-du-pipeline--détecter-la-panne-silencieuse).
 
 Si un maillon manque, les autres perdent une grande partie de leur valeur.
 
@@ -144,7 +144,7 @@ Un modèle d'entrée de gamme d'une marque reconnue avec ses abonnements de séc
 
 ## Ce qui est déconseillé
 
-**Un SIEM auto-hébergé sans personne pour l'exploiter.** Un SIEM sans quelqu'un qui lit les alertes devient une boîte que personne n'ouvre. Il demande aussi un entretien régulier : dans ce lab, une seule mise à jour d'UTMStack a suffi à désactiver la réponse automatique, et il a fallu figer la version pour éviter que cela se reproduise.
+**Un SIEM auto-hébergé sans personne pour l'exploiter.** Un SIEM sans quelqu'un qui lit les alertes devient une boîte que personne n'ouvre. Il demande aussi un entretien régulier : dans ce lab, une seule mise à jour d'UTMStack a suffi à désactiver la réponse automatique, et il a fallu passer à des mises à jour manuelles, contrôlées une par une, pour éviter que cela se reproduise.
 
 **Compter sur une catégorie de pare-feu pour être protégé.** Qu'elle s'appelle « scanners », « IP malveillantes » ou autrement, elle aura toujours du retard sur le terrain.
 

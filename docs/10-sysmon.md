@@ -923,7 +923,7 @@ Intune détecte le changement de version et redéploie sur MDM-WIN11-01, même s
 
 ---
 
-> [← Retour à l'index](../) | [→ Chapitre 11 : Règles de corrélation custom](11-correlation-rules)
+> [← Retour à l'index](../) | [→ Chapitre 11 : Règles de corrélation custom](11-correlations-yaml.md)
 
 *Procédures testées et validées sur UTMStack v11.2.12 CE : Infrastructure lab PME Suisse*  
 *Références et aide à la rédaction assistées par IA, avec validation humaine finale.*

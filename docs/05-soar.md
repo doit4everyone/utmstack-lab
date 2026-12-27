@@ -1,6 +1,6 @@
 ---
 title: "SOAR & Automatisation : UTMStack Lab | DoIt4Everyone"
-description: "Configuration du SOAR UTMStack v11.2.8 : ban automatique CrowdSec via SSH, déduplication, replay detection, fermeture dynamique des alertes."
+description: "SOAR UTMStack v11.4 : bannissement automatique par CrowdSec via SSH, récidivistes, exclusion des adresses internes et de l'adresse publique, contrôle de sécurité #2836, fermeture des alertes, redémarrage du backend sans rejeu."
 lang: fr
 ---
 <style>
@@ -27,29 +27,41 @@ lang: fr
 
 > [← Retour à l'index](../)
 
-> ⚠️ **Version v0.2** : les tests Red Team / Kali seront ajoutés en V4.
+> ⚠️ **Ce chapitre décrit l'état du lab en UTMStack v11.4.11 (décembre 2026).** Les constats faits en v11.2.8 et toujours valables sont signalés comme tels. L'état complet pour la v11.2 reste dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final). Les tests Red Team / Kali seront ajoutés en V4.
 
 ---
 
 ## Architecture
 
 ```
-UTMStack détecte une alerte (Known Malicious IP / Suricata Anomaly)
+UTMStack crée une alerte (réputation / anomalie Suricata / attaque entrante laissée passer)
     ↓
-Flow SOAR déclenche soar_ban.bat sur gest-srv (agent Windows)
+Flow SOAR 5000, 5001 ou 5002 → soar_ban.bat sur gest-srv (agent Windows)
     ↓
 SSH synchrone → OPNsense (10.100.1.254) : ConnectTimeout=3s
     ↓
-soar_ban.sh : détection du rejeu + contrôle du ban actif + mémoire des récidives (7 jours) + cscli ban
+soar_ban.sh : exclusions (adresses internes, NAT, connexions sortantes, adresse publique du lab)
+              + mémoire des récidives (7 jours) + contrôle du ban actif + cscli ban
     ↓
-CrowdSec banne l'IP 24 h (7 jours en cas de récidive)
+CrowdSec bannit l'adresse 24 h (7 jours en cas de récidive)
     ↓
-logger syslog → CROWDSEC_BAN avec country/ASN → UTMStack
+logger syslog → CROWDSEC_BAN avec pays, ASN et position → UTMStack
     ↓
-cron utmstack-close-alerts.sh (5 min) : ferme les alertes SOAR + purge PENDING
+cron utmstack-close-alerts.sh (5 min) : ferme les alertes des flows SOAR + purge des exécutions en attente
 ```
 
-> ℹ️ **Country et ASN** sont fournis directement par les variables SOAR `$(adversary.geolocation.countryCode)` et `$(adversary.geolocation.asn)` : aucun lookup GeoIP externe requis.
+> ℹ️ **Le pays et l'ASN** viennent des variables SOAR `$(adversary.geolocation.countryCode)` et `$(adversary.geolocation.asn)`. **La position** (latitude et longitude) est cherchée par `soar_ban.sh` dans la base GeoLite2-City de CrowdSec, parce que la v11.4 refuse de transmettre une longitude négative (voir [Le contrôle de sécurité de la v11.4](#le-contrôle-de-sécurité-de-la-v114-2836)).
+
+### Les scripts
+
+| Script | Machine | Emplacement |
+|---|---|---|
+| [`scripts/soar_ban.bat`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/soar_ban.bat) | gest-srv | `C:\Program Files\UTMStack\UTMStack Agent\` |
+| [`scripts/soar_ban.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/soar_ban.sh) | OPNsense | `/usr/local/bin/`, copie de référence dans `/conf/` |
+| [`scripts/utmstack-close-alerts.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-close-alerts.sh) | serveur UTMStack | `/usr/local/bin/`, cron toutes les 5 minutes |
+| [`scripts/utmstack-pre-restart.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/utmstack-pre-restart.sh) | serveur UTMStack | `/usr/local/bin/`, lancé à la main |
+
+Les scripts complets sont dans le dépôt. Ce chapitre explique ce qu'ils font et pourquoi, sans les recopier.
 
 ---
 
@@ -102,146 +114,61 @@ type C:\UTMStack\soar_debug.log
 
 ## Étape 2 : Script soar_ban.sh sur OPNsense
 
-4 niveaux de protection contre le replay et les bans intempestifs.
+### Installation
 
-```bash
-nano /usr/local/bin/soar_ban.sh
-```
+Dans `sh` sur OPNsense :
 
 ```sh
-#!/bin/sh
-LOG="/var/log/soar_ban.log"
-IP=$1
-COUNTRY=$2
-ASN=$3
-EVENT_TIMESTAMP=$4
-ALERT_ID=$5
-
-echo "$(date) START: IP=$IP COUNTRY=$COUNTRY ASN=$ASN TS=$EVENT_TIMESTAMP" >> "$LOG"
-
-# -------------------------------------------------------
-# 0. Protection IPs internes
-# -------------------------------------------------------
-# Après ajout de 192.168.1.0/24 à HOME_NET, UTMStack peut voir
-# l'IP WAN OPNsense comme adversary dans certaines alertes (flow inversé).
-case "$IP" in
-    192.168.1.*|10.100.1.*|10.100.2.*|127.0.0.1)
-        echo "$(date) SKIP: $IP is internal, not banning" >> "$LOG"
-        echo "OK: $IP (internal)"
-        exit 0
-        ;;
-esac
-
-# -------------------------------------------------------
-# 1. Détection de replay par timestamp de l'événement
-# -------------------------------------------------------
-# Les timestamps SOAR sont en UTC (suffixe Z) : TZ=UTC obligatoire
-if [ -n "$EVENT_TIMESTAMP" ] && [ "$EVENT_TIMESTAMP" != "null" ] && [ "$EVENT_TIMESTAMP" != '$(timestamp)' ]; then
-    TS_CLEAN=$(echo "$EVENT_TIMESTAMP" | sed 's/\.[0-9]*//' | sed 's/+[0-9:]*//' | sed 's/Z$//' | tr 'T' ' ')
-    EVENT_UNIX=$(TZ=UTC date -j -f "%Y-%m-%d %H:%M:%S" "$TS_CLEAN" "+%s" 2>/dev/null)
-    NOW_UNIX=$(date +%s)
-    if [ -n "$EVENT_UNIX" ] && [ "$EVENT_UNIX" -gt 0 ]; then
-        AGE=$((NOW_UNIX - EVENT_UNIX))
-        echo "$(date) TIMESTAMP: age=${AGE}s" >> "$LOG"
-        if [ "$AGE" -gt 7200 ]; then
-            echo "$(date) REPLAY: event is ${AGE}s old, skipping ban for $IP" >> "$LOG"
-            echo "OK: $IP (replay)"
-            exit 0
-        fi
-    else
-        echo "$(date) TIMESTAMP: parse failed for '$EVENT_TIMESTAMP', skipping replay check" >> "$LOG"
-    fi
-fi
-
-# -------------------------------------------------------
-# 2. Mémoire des bans sur 7 jours : récidive
-# Une adresse déjà bannie dans les 7 derniers jours, dont le ban de 24 h
-# a expiré, est bannie à nouveau, pour 7 jours. Les exécutions en double
-# d'une même alerte restent sans effet grâce au contrôle du ban actif (étape 3).
-# -------------------------------------------------------
-RECENT_BANS="/conf/soar_recent_bans.txt"
-
-if [ -f "$RECENT_BANS" ]; then
-    CUTOFF=$(date -v-168H +%s 2>/dev/null)
-    if [ -z "$CUTOFF" ]; then
-        CUTOFF=$(date -d '168 hours ago' +%s 2>/dev/null)
-    fi
-    if [ -n "$CUTOFF" ]; then
-        awk -v cutoff="$CUTOFF" '$1 > cutoff' "$RECENT_BANS" > /tmp/bans_clean.txt
-        mv /tmp/bans_clean.txt "$RECENT_BANS"
-    fi
-fi
-
-DURATION="24h"
-ACTION="BAN"
-if grep -q " $IP$" "$RECENT_BANS" 2>/dev/null; then
-    DURATION="168h"
-    ACTION="BAN RECIDIVE"
-fi
-
-# -------------------------------------------------------
-# 3. Bannissement CrowdSec
-# -------------------------------------------------------
-[ -z "$COUNTRY" ] || [ "$COUNTRY" = "null" ] && COUNTRY="Unknown"
-[ -z "$ASN" ] || [ "$ASN" = "null" ] && ASN="AS0"
-
-if ! /usr/local/bin/cscli decisions list --ip "$IP" 2>/dev/null | grep -q "ban"; then
-    /usr/local/bin/cscli decisions add --ip "$IP" --duration "$DURATION" --reason utmstack
-    echo "$(date +%s) $IP" >> "$RECENT_BANS"
-    logger -p local5.alert -t crowdsec \
-      "CROWDSEC_BAN {\"event_type\":\"ban\",\"ip\":\"$IP\",\"reason\":\"utmstack\",\"country\":\"$COUNTRY\",\"as\":\"$ASN\",\"type\":\"ban\"}"
-    echo "$(date) $ACTION: $IP ($COUNTRY / $ASN) durée $DURATION" >> "$LOG"
-    echo "OK: $ACTION $IP ($COUNTRY / $ASN) $DURATION"
-else
-    echo "$(date) SKIP: $IP already in CrowdSec" >> "$LOG"
-    echo "OK: $IP (exists)"
-fi
-
-# -------------------------------------------------------
-# 4. Fermeture de l'alerte via UTMStack API
-# (ALERT_ID non exposé en v11.2.8 CE : section prête pour version future)
-# -------------------------------------------------------
-if [ -n "$ALERT_ID" ] && [ "$ALERT_ID" != "null" ]; then
-    TOKEN=$(cat /conf/utmstack_token.txt 2>/dev/null)
-    if [ -n "$TOKEN" ]; then
-        curl -sk -X POST "https://10.100.1.150/api/utm-alerts/status" \
-          -H "Authorization: Bearer $TOKEN" \
-          -H "Content-Type: application/json" \
-          -d "{\"alertIds\":[\"$ALERT_ID\"],\"status\":5,\"statusObservation\":\"Auto-closed by SOAR after CrowdSec ban\"}" \
-          >> "$LOG" 2>&1
-        echo "$(date) ALERT CLOSED: $ALERT_ID" >> "$LOG"
-    fi
-fi
-
-echo "$(date) END: completed for $IP" >> "$LOG"
+fetch -o /conf/soar_ban.sh https://raw.githubusercontent.com/doit4everyone/utmstack-lab/main/scripts/soar_ban.sh
+vi /conf/soar_ban.sh
+sh -n /conf/soar_ban.sh && cp /conf/soar_ban.sh /usr/local/bin/soar_ban.sh && chmod +x /usr/local/bin/soar_ban.sh
 ```
 
-```bash
-chmod +x /usr/local/bin/soar_ban.sh
-cp /usr/local/bin/soar_ban.sh /conf/soar_ban.sh
+Deux valeurs sont à adapter avant l'installation :
+
+| Variable | Rôle | Valeur publiée |
+|---|---|---|
+| `WAN_NAT_IP` | adresse de l'interface WAN d'OPNsense | `192.168.1.203` |
+| `SELF_FQDN` | nom qui désigne l'adresse publique (DynDNS si elle change) | `ms.lab.local` |
+
+### Ce que le script vérifie, dans l'ordre
+
+| Étape | Contrôle | Résultat dans `/var/log/soar_ban.log` |
+|---|---|---|
+| 0 | L'adresse est privée (RFC 1918), locale ou de lien local | `SKIP: … is internal` |
+| 0a | L'origine est l'adresse NAT du pare-feu : c'est la réponse à un flux entrant | `SKIP: origin … is the firewall NAT address` |
+| 0b | L'origine est un poste interne : connexion **sortante**, pas de ban, message `SOAR_OUTBOUND` pour enquête | `OUTBOUND: … not banned` |
+| 0c | L'adresse est l'adresse publique du lab | `SKIP: … is the lab public address` |
+| 1 | L'événement a plus de 2 heures (inactif depuis la v11.4, voir plus bas) | `REPLAY` |
+| 2 | L'adresse a déjà été bannie dans les 7 derniers jours | ban de 7 jours, `BAN RECIDIVE` |
+| 2a | Position de l'adresse absente : recherche dans GeoLite2-City | `GEO: …` |
+| 3 | Un ban est déjà actif dans CrowdSec | `SKIP: … already in CrowdSec`, sinon `BAN` |
+
+L'étape 4, la fermeture de l'alerte par l'API, est prête mais inutilisée : UTMStack n'expose pas l'identifiant de l'alerte aux flows.
+
+### Ne pas se bannir soi-même
+
+Le client OpenVPN du deuxième site peut se présenter avec l'adresse publique du lab lui-même. Cette adresse est dynamique : une valeur fixe dans le script serait fausse au premier changement. Depuis le 25 décembre 2026, l'étape 0c résout à chaque exécution le nom DynDNS du pare-feu, et l'adresse obtenue n'est jamais bannie.
+
+> ⚠️ **La première version a banni l'adresse du lab pendant son propre test.** Elle utilisait les serveurs de `/etc/resolv.conf`, dont l'un ne répondait pas : après 15 secondes d'attente, le nom n'était pas résolu et le contrôle ne servait à rien. La version publiée interroge directement deux résolveurs publics (`9.9.9.9`, puis `1.1.1.1`, 3 secondes au plus chacun), ignore une réponse vide ou privée, et garde la dernière adresse connue dans `/conf/soar_self_ip.txt`. Un `WARN` dans le journal signale que cette adresse de secours a servi.
+
+Test, à refaire après tout changement de fournisseur d'accès ou de nom DNS :
+
+```sh
+IP=$(drill @9.9.9.9 ms.lab.local A | awk '$1 !~ /^;/ && $4 == "A" {print $5; exit}')
+/usr/local/bin/soar_ban.sh $IP CH 0 - $IP
+# → OK: <adresse> (lab public address)
 ```
 
-> ⚠️ **TZ=UTC obligatoire** : les timestamps SOAR sont en UTC (suffixe Z). Sans ce préfixe, `date -j` sur FreeBSD interprète l'heure comme locale (CEST = UTC+2), causant un faux-positif de 2h qui déclenche systématiquement la détection de replay.
+> ℹ️ **`PATH` défini dans le script** : lancé par SSH ou par cron, il ne reçoit pas le `PATH` d'une session interactive.
 
-> ℹ️ **stdout aux points de sortie** : chaque `echo "OK: ..."` sans redirection vers `$LOG` est capturé par l'agent UTMStack via SSH et affiché dans la console interactive. Nécessaire pour que l'agent reçoive une réponse.
+> ℹ️ **stdout aux points de sortie** : chaque `echo "OK: ..."` sans redirection vers `$LOG` est renvoyé par SSH à l'agent UTMStack et s'affiche dans la console interactive.
 
-> ℹ️ **nohup ne fonctionne pas en csh** (shell OPNsense/FreeBSD). L'exécution en arrière-plan via SSH doit utiliser `sh -c '... &'`.
+> ℹ️ **nohup ne fonctionne pas en csh** (shell par défaut d'OPNsense). Une exécution en arrière-plan par SSH doit utiliser `sh -c '... &'`.
 
 ### Persistance aux reboots OPNsense
 
-```bash
-nano /usr/local/etc/rc.syshook.d/start/98-soar-ban
-```
-
-```sh
-#!/bin/sh
-cp /conf/soar_ban.sh /usr/local/bin/soar_ban.sh
-chmod +x /usr/local/bin/soar_ban.sh
-```
-
-```bash
-chmod +x /usr/local/etc/rc.syshook.d/start/98-soar-ban
-```
+Le hook de démarrage `98-soar-ban` recopie `/conf/soar_ban.sh` vers `/usr/local/bin/`. Il restaure aussi les règles et les crons de Suricata : son contenu complet et son installation sont au [chapitre 07](07-custom-rules.md#persistance-après-mises-à-jour-opnsense--mécanisme-syshook).
 
 ### Token UTMStack API (pour section 4)
 
@@ -254,20 +181,15 @@ chmod 600 /conf/utmstack_token.txt
 
 ### Test
 
-```bash
-/usr/local/bin/soar_ban.sh 45.205.1.71 ES 198193 2026-06-07T10:30:00Z
-# → OK: BAN 45.205.1.71 (ES / 198193) 24h
-# → Sun Jun 7 12:32:00 CEST 2026 BAN: 45.205.1.71 (ES / 198193) durée 24h
-
-/usr/local/bin/soar_ban.sh 45.205.1.71 ES 198193 2026-06-07T10:30:00Z
-# → OK: 45.205.1.71 (exists)
-```
-
-Test de la récidive avec une adresse de documentation (RFC 5737), en simulant l'expiration du ban :
+Toujours avec une adresse de documentation (RFC 5737), qui n'appartient à personne :
 
 ```bash
 /usr/local/bin/soar_ban.sh 192.0.2.55 XX 0 - 192.0.2.55
 # → OK: BAN 192.0.2.55 (XX / 0) 24h
+/usr/local/bin/soar_ban.sh 192.0.2.55 XX 0 - 192.0.2.55
+# → OK: 192.0.2.55 (exists)
+
+# Récidive, en simulant l'expiration du ban
 cscli decisions delete --ip 192.0.2.55
 /usr/local/bin/soar_ban.sh 192.0.2.55 XX 0 - 192.0.2.55
 # → OK: BAN RECIDIVE 192.0.2.55 (XX / 0) 168h
@@ -281,24 +203,24 @@ sed -i '' '/ 192\.0\.2\.55$/d' /conf/soar_recent_bans.txt
 
 ## Étape 3 : Script soar_ban.bat sur gest-srv
 
-```powershell
-Set-Content "C:\Program Files\UTMStack\UTMStack Agent\soar_ban.bat" -Encoding ASCII -Value '@echo off
-if "%1"=="" exit /b 1
-set LOGFILE=C:\Program Files\UTMStack\UTMStack Agent\logs\soar.log
-for %%F in ("%LOGFILE%") do if %%~zF gtr 1048576 del "%LOGFILE%"
-echo [%DATE% %TIME%] SOAR triggered - IP: %1 Country: %2 ASN: %3 Timestamp: %4 >> "%LOGFILE%"
-C:\Windows\System32\OpenSSH\ssh.exe -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o BatchMode=yes -o ConnectTimeout=3 -i C:\Windows\System32\config\systemprofile\.ssh\soar_key root@10.100.1.254 "/usr/local/bin/soar_ban.sh %1 %2 %3 %4"
-echo [%DATE% %TIME%] Exit: %ERRORLEVEL% >> "%LOGFILE%"
-exit 0'
-```
+Déposer [`scripts/soar_ban.bat`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/soar_ban.bat) dans `C:\Program Files\UTMStack\UTMStack Agent\`. Il écrit chaque appel dans `logs\soar.log` (supprimé au-delà de 1 Mo), puis lance `soar_ban.sh` par SSH avec les mêmes arguments :
 
-> ⚠️ **Encodage** : utiliser impérativement `-Encoding ASCII`. Un encodage UTF-16 (défaut PowerShell) rend le BAT silencieusement non fonctionnel.
+| Argument | Contenu | Valeur transmise en v11.4 |
+|---|---|---|
+| 1 | adresse à bannir | `$(adversary.ip)` |
+| 2 | pays | `$(adversary.geolocation.countryCode)` |
+| 3 | ASN | `$(adversary.geolocation.asn)` |
+| 4 | horodatage de l'événement | `-` |
+| 5 | adresse à l'origine de l'événement | `$(lastEvent.origin.ip)` |
+| 6 et 7 | latitude et longitude | non transmises |
+
+> ⚠️ **Encodage** : le fichier doit rester en ASCII. S'il est réécrit depuis PowerShell, utiliser impérativement `-Encoding ASCII` : un encodage UTF-16 rend le BAT silencieusement non fonctionnel.
 
 > ℹ️ **SSH synchrone** avec `ConnectTimeout=3` : sur LAN la connexion prend < 1s. L'exécution synchrone permet à l'agent de capturer l'output de soar_ban.sh (`OK: BAN IP...`) et de le retourner à UTMStack.
 
 > ℹ️ **exit 0 explicite** : garantit que l'agent Windows reçoit toujours un code de retour propre, indépendamment du résultat SSH.
 
-> ⚠️ **PENDING comportement** : Même avec exit 0 et output, UTMStack v11.2.8 CE ne marque **jamais** les exécutions SOAR comme COMPLETED via le retour gRPC de l'agent. La purge automatique des PENDING dans `utmstack-close-alerts.sh` reste indispensable. Confirmé par analyse du bytecode Java (`utmstack.war`) et monitoring `utm_alert_response_rule_execution`.
+> ℹ️ **État des exécutions** : en v11.2.8, UTMStack laissait les exécutions SOAR en `PENDING` même après un retour correct de l'agent, puis les relançait. Depuis la v11.3.0, elles sont marquées `EXECUTED`. La purge des `PENDING` reste dans `utmstack-close-alerts.sh` comme filet de sécurité.
 
 ---
 
@@ -308,42 +230,63 @@ exit 0'
 
 Dans UTMStack → **SOAR → Automation Rules → New Rule** :
 
-**Flow 5000 : Known Malicious IP :**
+Trois flows, avec la même commande et le même agent (gest-srv) :
 
-| Champ | Valeur |
-|---|---|
-| Nom | CrowdSec Ban Known Malicious IP |
-| Condition | `name IS Known Malicious IP Detected` |
-| Agent | gest-srv |
-| Commande | `soar_ban.bat $(adversary.ip) $(adversary.geolocation.countryCode) $(adversary.geolocation.asn) $(timestamp)` |
+| Flow | Nom | Condition | Origine de l'alerte |
+|---|---|---|---|
+| 5000 | CrowdSec Ban Known Malicious IP | `name IS Known Malicious IP Detected` | moteur de réputation d'UTMStack, pas une règle de corrélation |
+| 5001 | CrowdSec Ban Suricata Anomaly | `name IS Suricata Network Anomaly Detected` | règle [`rules/soar/suricata-network-anomaly.yml`](https://github.com/doit4everyone/utmstack-lab/blob/main/rules/soar/suricata-network-anomaly.yml) |
+| 5002 | *(nom libre)* | `name IS Suricata - Inbound Attack Allowed on WAN (lab)` | règle [`rules/suricata/suricata-inbound-ban-lab.yml`](https://github.com/doit4everyone/utmstack-lab/blob/main/rules/suricata/suricata-inbound-ban-lab.yml) |
 
-**Flow 5001 : Suricata Anomaly :**
+Commande :
 
-| Champ | Valeur |
-|---|---|
-| Nom | CrowdSec Ban Suricata Anomaly |
-| Condition | `name IS Suricata Network Anomaly Detected` |
-| Agent | gest-srv |
-| Commande | `soar_ban.bat $(adversary.ip) $(adversary.geolocation.countryCode) $(adversary.geolocation.asn) $(timestamp)` |
+```
+soar_ban.bat $(adversary.ip) $(adversary.geolocation.countryCode) $(adversary.geolocation.asn) - $(lastEvent.origin.ip)
+```
 
-### ⚠️ Bug UTMStack v11.2.8 : Bouton Create Flow
+Le `-` tient la place de l'horodatage. Les règles des flows 5001 et 5002 sont décrites au [chapitre 11](11-correlations-yaml.html#règles-du-soar).
+
+### Le contrôle de sécurité de la v11.4 (#2836)
+
+Avant de construire la commande d'un flow, la v11.4 refuse toute valeur qui contient un caractère jugé dangereux pour le shell. L'alerte est alors ignorée, avec un simple avertissement dans le journal du backend :
+
+```
+skipping alert …; unsafe interpolated value (… refusing to interpolate alert field 'timestamp' …)
+```
+
+Sont concernés l'horodatage (`$(timestamp)`, à cause des `:`), une longitude négative (à cause du `-`) et, selon la même règle, les adresses IPv6. C'est pourquoi la commande ne transmet plus ni l'horodatage ni la position.
+
+> ⚠️ **Le SOAR du lab est resté arrêté environ 21 heures, les 3 et 4 décembre 2026.** La v11.4 s'était installée automatiquement, et les flows transmettaient encore `$(timestamp)`. Rien ne le signalait dans l'interface, et `utmstack-close-alerts.sh` continuait à fermer les alertes comme si elles avaient été traitées. Depuis, les mises à jour automatiques sont désactivées (voir le [chapitre 01](01-installation.md#12-mettre-à-jour-utmstack-à-la-main)).
+
+Contrôle après chaque mise à jour, sur le serveur UTMStack. Le résultat doit être `0` :
+
+```bash
+docker service logs --since 40m utmstack_backend 2>&1 | grep -ciE 'skipping alert|refusing to interpolate'
+```
+
+### ⚠️ Bug constaté en v11.2.8 : bouton Create Flow
 
 Le bouton **Create Flow** est non fonctionnel dans tous les navigateurs sauf Edge. Même sous Edge, seul **Update Flow** est fiable. Dupliquer un flow existant comme contournement.
 
 ### Modification directe en base (recommandée)
 
+Le SQL passe par un fichier, pour que le shell ne remplace pas les `$(…)` :
+
 ```bash
-docker exec -it $(docker ps -q -f name=utmstack_postgres) psql -U postgres -d utmstack -c \
-"UPDATE utm_alert_response_rule 
-SET rule_cmd = 'soar_ban.bat \$(adversary.ip) \$(adversary.geolocation.countryCode) \$(adversary.geolocation.asn) \$(timestamp)'
-WHERE id IN (5000, 5001);"
+cat > /root/update-flows.sql <<'EOF'
+UPDATE utm_alert_response_rule
+SET rule_cmd = 'soar_ban.bat $(adversary.ip) $(adversary.geolocation.countryCode) $(adversary.geolocation.asn) - $(lastEvent.origin.ip)'
+WHERE id IN (5000, 5001, 5002);
+SELECT id, rule_active, rule_cmd FROM utm_alert_response_rule WHERE id IN (5000, 5001, 5002);
+EOF
+docker exec -i $(docker ps -q -f name=utmstack_postgres) psql -U postgres -d utmstack < /root/update-flows.sql
 ```
 
 > ℹ️ Les modifications de `rule_cmd` dans PostgreSQL prennent effet **sans restart** du backend.
 
-### Variables SOAR disponibles : v11.2.8
+### Variables SOAR disponibles
 
-Variables confirmées par analyse du code source (`utm_alert_response_rule.sql` extrait de `utmstack.war`) :
+Variables relevées en v11.2.8 dans le code source (`utm_alert_response_rule.sql` extrait de `utmstack.war`), complétées par les constats faits depuis :
 
 | Variable | Description |
 |---|---|
@@ -355,9 +298,10 @@ Variables confirmées par analyse du code source (`utm_alert_response_rule.sql` 
 | `$(target.process)` | Processus cible |
 | `$(target.file)` | Fichier cible |
 | `$(origin.ip)` | IP d'origine (v11.2 ; renvoie `null` en v11.3.0, voir ci-dessous) |
-| `$(timestamp)` | Timestamp de l'événement original Suricata |
+| `$(timestamp)` | Horodatage de l'événement d'origine ; **refusé depuis la v11.4** (contrôle #2836) |
+| `$(lastEvent.origin.ip)` | Adresse source de l'événement déclencheur (depuis la v11.3.0) |
 
-> ⚠️ **UTMStack v11.3.0 :** les variables suivent la structure du document d'alerte. `$(origin.ip)` renvoie `null` ; l'adresse source de l'événement déclencheur s'obtient par `$(lastEvent.origin.ip)` (autres champs constatés dans l'alerte : `adversary.ip`, `target.ip`, `lastEvent.target.ip`). `$(adversary.geolocation.latitude)` et `$(adversary.geolocation.longitude)` se résolvent et transmettent la position calculée par UTMStack. La variable v11.2 `$(log.message)` n'a pas d'équivalent vérifié en v11.3.0. Pour trouver le bon chemin d'une variable, lire le JSON d'une alerte réelle dans Threat Management.
+> ⚠️ **Depuis la v11.3.0 :** les variables suivent la structure du document d'alerte. `$(origin.ip)` renvoie `null` ; l'adresse source de l'événement déclencheur s'obtient par `$(lastEvent.origin.ip)` (autres champs constatés dans l'alerte : `adversary.ip`, `target.ip`, `lastEvent.target.ip`). `$(adversary.geolocation.latitude)` et `$(adversary.geolocation.longitude)` se résolvaient en v11.3.0 ; la v11.4 bloque l'alerte dès que la longitude est négative. La variable v11.2 `$(log.message)` n'a pas d'équivalent vérifié en v11.3.0. Pour trouver le bon chemin d'une variable, lire le JSON d'une alerte réelle dans Threat Management.
 
 > ⚠️ **L'alert ID n'est pas exposé comme variable SOAR**, ni `$(id)`, `$(alertId)`, `$(alert_id)`, ni `$(uuid)` ne fonctionnent. Confirmé par analyse bytecode Java (`utmstack.war`) et tests exhaustifs. Non documenté sur le GitHub UTMStack ni sur docs.utmstack.com.
 
@@ -390,23 +334,16 @@ Remove-Item -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Windows De
 
 ## Étape 6 : Gestion automatique des alertes et PENDING
 
-### Contexte : deux problèmes distincts
+### Contexte : deux risques de rejeu
 
-**Problème 1 : PENDING SOAR (cause racine du replay massif)**
+**1. Exécutions laissées en attente (constaté en v11.2.8).** Les exécutions restaient en `PENDING` et UTMStack les relançait toutes les 5 minutes, d'où des vagues de bans intempestifs. Depuis la v11.3.0, elles sont marquées `EXECUTED`. Pour vérifier :
 
-Quand le SOAR envoie une commande à l'agent Windows, l'agent exécute `soar_ban.bat` mais UTMStack v11.2.8 CE **ne marque jamais** l'exécution comme COMPLETED via le retour gRPC, même avec exit 0 et output. Les entrées restent PENDING indéfiniment. UTMStack retente toutes les actions PENDING en batch toutes les 5 minutes → vagues de bans intempestifs.
-
-**Diagnostic :**
 ```bash
 docker exec -it $(docker ps -q -f name=utmstack_postgres) psql -U postgres -d utmstack -c \
 "SELECT execution_status, COUNT(*) FROM utm_alert_response_rule_execution GROUP BY execution_status;"
 ```
 
-**Problème 2 : Replay au redémarrage backend**
-
-Au redémarrage du backend UTMStack, toutes les alertes OPEN sont rejouées par le SOAR → milliers d'exécutions en quelques secondes.
-
-**Solution : toujours utiliser `utmstack-pre-restart.sh` avant tout restart backend.**
+**2. Rejeu au redémarrage du backend.** Au redémarrage, les alertes encore ouvertes **qui correspondent à un flow** sont rejouées : des milliers d'exécutions en quelques secondes si le stock est important. D'où la règle : **toujours utiliser `utmstack-pre-restart.sh` pour redémarrer le backend.**
 
 ---
 
@@ -417,90 +354,15 @@ Deux fonctions en un seul script :
 2. Purge les PENDING SOAR de plus de 3 minutes
 
 ```bash
-nano /usr/local/bin/utmstack-close-alerts.sh
-```
-
-```bash
-#!/bin/bash
-# utmstack-close-alerts.sh
-# 1. Ferme les alertes gérées par le SOAR (dynamique) après 15 minutes
-# 2. Purge les PENDING SOAR de plus de 3 minutes
-# Cron : */5 * * * * root /usr/local/bin/utmstack-close-alerts.sh >> /var/log/utmstack-close-alerts.log 2>&1
-#
-# Les alertes NON gérées par le SOAR (PowerShell Empire, Brute Force, etc.)
-# restent ouvertes pour investigation par l'analyste SOC.
-# Lors de l'ajout d'un nouveau flow SOAR, ce script le prend en compte
-# automatiquement : aucune modification requise.
-
-PSQL="docker exec $(docker ps -q -f name=utmstack_postgres) psql -U postgres -d utmstack"
-
-# -------------------------------------------------------
-# 1. Fermeture des alertes gérées par le SOAR actif
-# -------------------------------------------------------
-ALERT_NAMES=$($PSQL -t -A -c \
-"SELECT rule_conditions FROM utm_alert_response_rule WHERE rule_active = true;" 2>/dev/null \
-| python3 -c "
-import sys, json
-names = set()
-for line in sys.stdin:
-    line = line.strip()
-    if not line: continue
-    try:
-        conditions = json.loads(line)
-        for c in conditions:
-            if c.get('field') == 'name' and c.get('operator') == 'IS':
-                names.add(c.get('value', ''))
-    except: pass
-for n in sorted(names):
-    if n: print(n)
-" 2>/dev/null)
-
-if [ -n "$ALERT_NAMES" ]; then
-    JSON_NAMES=$(echo "$ALERT_NAMES" | while read name; do
-        echo "\"$name\""
-    done | paste -sd ',' -)
-
-    RESULT=$(docker exec $(docker ps -q -f name=utmstack_node1) curl -sk \
-      -u 'admin:<OPENSEARCH_PASSWORD>' \
-      -X POST "https://localhost:9200/v11-alert-*/_update_by_query" \
-      -H "Content-Type: application/json" \
-      -d '{
-        "query": {
-          "bool": {
-            "must": [
-              {"term": {"status": 2}},
-              {"terms": {"name.keyword": ['"$JSON_NAMES"']}},
-              {"range": {"@timestamp": {"lt": "now-15m"}}}
-            ]
-          }
-        },
-        "script": {
-          "source": "ctx._source.status = 5; ctx._source.statusLabel = \"Completed\"; ctx._source.statusObservation = \"Auto-closed : SOAR processed (CrowdSec ban)\"",
-          "lang": "painless"
-        }
-      }' 2>/dev/null)
-
-    UPDATED=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin).get('updated',0))" 2>/dev/null)
-    if [ "$UPDATED" != "0" ] && [ -n "$UPDATED" ]; then
-        echo "$(date) ALERTS CLOSED: $UPDATED (types: $JSON_NAMES)"
-    fi
-fi
-
-# -------------------------------------------------------
-# 2. Purger les PENDING SOAR de plus de 3 minutes
-# -------------------------------------------------------
-$PSQL -c "
-UPDATE utm_alert_response_rule_execution
-SET execution_status = 'COMPLETED', command_result = 'cleared-pending'
-WHERE execution_status = 'PENDING'
-AND execution_date < NOW() - INTERVAL '3 minutes';" 2>/dev/null | grep -v "^UPDATE 0" | while read line; do
-  echo "$(date) PENDING cleared: $line"
-done
-```
-
-```bash
+curl -fsSL -o /usr/local/bin/utmstack-close-alerts.sh https://raw.githubusercontent.com/doit4everyone/utmstack-lab/main/scripts/utmstack-close-alerts.sh
 chmod +x /usr/local/bin/utmstack-close-alerts.sh
 ```
+
+Les identifiants OpenSearch ne sont pas dans le script : il les lit dans `/root/.os.curl`, un fichier lisible par root seul (`chmod 600`) qui contient une ligne, `user = "admin:<mot de passe>"`. Même méthode qu'au [chapitre 04](04-dashboards.html).
+
+Les alertes des règles sans flow (« Port Scan Detection (lab) », force brute, PowerShell, etc.) ne sont jamais fermées par ce script : elles attendent leur examen.
+
+> ⚠️ **Une alerte fermée par ce script ne prouve pas qu'un ban a eu lieu.** Il se fie au nom de l'alerte, pas au résultat du SOAR. Pour contrôler le SOAR, lire `/var/log/soar_ban.log` sur OPNsense.
 
 > ℹ️ **15 minutes** : fenêtre d'investigation pour les alertes SOAR avant fermeture automatique. Le ban CrowdSec ayant déjà été appliqué par soar_ban.sh, le replay SOAR pendant cette fenêtre est inoffensif : le script constate que le ban est encore actif et n'agit pas (`SKIP: already in CrowdSec`).
 
@@ -532,75 +394,19 @@ WHERE execution_status = 'PENDING';"
 > ⚠️ **Ce script remplace `docker service update --force utmstack_backend` dans toutes les procédures de maintenance.**
 
 ```bash
-nano /usr/local/bin/utmstack-pre-restart.sh
-```
-
-```bash
-#!/bin/bash
-# À lancer AVANT tout restart du backend UTMStack
-# Durée totale : ~8 minutes
-
-PSQL="docker exec $(docker ps -q -f name=utmstack_postgres) psql -U postgres -d utmstack"
-
-echo "$(date) === utmstack-pre-restart.sh démarré ==="
-
-# 1. Désactiver les flows SOAR
-echo "$(date) : Désactivation des flows SOAR 5000 et 5001..."
-$PSQL -c "UPDATE utm_alert_response_rule SET rule_active = false WHERE id IN (5000, 5001);"
-
-# 2. Fermer TOUTES les alertes ouvertes
-echo "$(date) : Fermeture de toutes les alertes OPEN..."
-docker exec $(docker ps -q -f name=utmstack_node1) curl -sk \
-  -u 'admin:<OPENSEARCH_PASSWORD>' \
-  -X POST "https://localhost:9200/v11-alert-*/_update_by_query" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": {"term": {"status": 2}},
-    "script": {
-      "source": "ctx._source.status = 5; ctx._source.statusLabel = \"Completed\"; ctx._source.statusObservation = \"Pre-restart close : prevent SOAR replay\"",
-      "lang": "painless"
-    }
-  }'
-
-echo ""
-sleep 5
-
-# 3. Redémarrer le backend
-echo "$(date) : Restart utmstack_backend..."
-docker service update --force utmstack_backend > /dev/null 2>&1
-echo "$(date) : Attente 5 minutes pour vidage de la queue..."
-sleep 300
-
-# 4. Deuxième fermeture
-echo "$(date) : Deuxième fermeture post-queue..."
-docker exec $(docker ps -q -f name=utmstack_node1) curl -sk \
-  -u 'admin:<OPENSEARCH_PASSWORD>' \
-  -X POST "https://localhost:9200/v11-alert-*/_update_by_query" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": {"term": {"status": 2}},
-    "script": {
-      "source": "ctx._source.status = 5; ctx._source.statusLabel = \"Completed\"; ctx._source.statusObservation = \"Post-restart queue flush\"",
-      "lang": "painless"
-    }
-  }'
-
-echo ""
-
-# 5. Purge PENDING résiduels
-echo "$(date) : Purge PENDING..."
-$PSQL -c "UPDATE utm_alert_response_rule_execution SET execution_status = 'COMPLETED', command_result = 'pre-restart-purge' WHERE execution_status = 'PENDING';"
-
-# 6. Réactiver les flows SOAR
-echo "$(date) : Réactivation des flows SOAR 5000 et 5001..."
-$PSQL -c "UPDATE utm_alert_response_rule SET rule_active = true WHERE id IN (5000, 5001);"
-
-echo "$(date) === Terminé ==="
-```
-
-```bash
+curl -fsSL -o /usr/local/bin/utmstack-pre-restart.sh https://raw.githubusercontent.com/doit4everyone/utmstack-lab/main/scripts/utmstack-pre-restart.sh
 chmod +x /usr/local/bin/utmstack-pre-restart.sh
 ```
+
+Déroulement, environ 6 minutes :
+
+1. lecture des noms d'alertes des trois flows ; sans résultat, le script s'arrête sans rien modifier ;
+2. désactivation des flows et purge des exécutions en attente ;
+3. fermeture des alertes ouvertes **de ces flows seulement** ;
+4. redémarrage du backend, attente de 5 minutes, seconde fermeture ;
+5. nouvelle purge, réactivation des flows et contrôle.
+
+> ⚠️ **Correction du 6 décembre 2026.** Les premières versions fermaient **toutes** les alertes ouvertes : 12 753 le 1er décembre, dont des scans que personne n'avait examinés. Or seules les alertes d'un flow peuvent être rejouées. Vérifié le 6 décembre : 241 alertes ouvertes avant, 4 fermées, 237 restées ouvertes, et aucune rafale d'exécutions après la réactivation.
 
 ---
 
@@ -608,7 +414,7 @@ chmod +x /usr/local/bin/utmstack-pre-restart.sh
 
 | Niveau | Mécanisme | Rôle |
 |---|---|---|
-| **1 : Purge PENDING** | Cron 5 min dans `utmstack-close-alerts.sh` | Corrige la cause racine : empêche les retries en batch |
+| **1 : Purge PENDING** | Cron 5 min dans `utmstack-close-alerts.sh` | Empêche la relance en série des exécutions restées en attente (v11.2) |
 | **2 : Timestamp event > 2 h** | `TZ=UTC date -j` dans `soar_ban.sh` | Bloque les bans si UTMStack rejoue un vieux log. Inactif depuis UTMStack v11.4 : les flows transmettent `-` à la place de l'horodatage (contrôle #2836) |
 | **3 : Contrôle du ban actif** | `cscli decisions list --ip` | Une exécution en double, ou un retour de l'adresse pendant son ban, ne produit aucune nouvelle décision |
 | **4 : Mémoire des récidives (7 jours)** | `/conf/soar_recent_bans.txt` | Une adresse déjà bannie dans les 7 derniers jours, revenue après l'expiration de son ban, est bannie pour 7 jours (`BAN RECIDIVE`) |
@@ -619,44 +425,21 @@ chmod +x /usr/local/bin/utmstack-pre-restart.sh
 
 ## Vérification end-to-end
 
-**Log soar.log (gest-srv) :**
+Une adresse privée ne convient pas pour ce test : le script l'ignore. Depuis la console interactive d'UTMStack (agent gest-srv), avec une adresse de documentation :
 
 ```
-[07.06.2026 11:04:10] SOAR triggered - IP: 192.168.20.20 Country: XX ASN: 99999 Timestamp: 2026-06-07T11:00:00Z
-[07.06.2026 11:04:10] Exit: 0
+soar_ban.bat 192.0.2.10 XX 0 - 192.0.2.10
+→ OK: BAN 192.0.2.10 (XX / 0) 24h
 ```
 
-**Log soar_ban.log (OPNsense) :**
+**Sur OPNsense**, `/var/log/soar_ban.log` contient une ligne `START`, une ligne `BAN` et une ligne `END` pour cette adresse, et la décision apparaît dans `cscli decisions list`. Nettoyer ensuite :
 
-```
-Sun Jun 7 11:04:10 CEST 2026 START: IP=192.168.20.20 COUNTRY=XX ASN=99999 TS=2026-06-07T11:00:00Z
-Sun Jun 7 11:04:10 CEST 2026 TIMESTAMP: age=244s
-level=info msg="Decision successfully added"
-Sun Jun 7 11:04:10 CEST 2026 BAN: 192.168.20.20 (XX / 99999)
-Sun Jun 7 11:04:10 CEST 2026 END: completed for 192.168.20.20
+```sh
+cscli decisions delete --ip 192.0.2.10
+sed -i '' '/ 192\.0\.2\.10$/d' /conf/soar_recent_bans.txt
 ```
 
-**Console interactive UTMStack :**
-
-```
-soar_ban.bat 192.168.20.20 XX 99999 2026-06-07T11:00:00Z
-OK: BAN 192.168.20.20 (XX / 99999)
-```
-
-**Décisions CrowdSec (OPNsense) :**
-
-```
-cscli decisions list
-→ Ip:192.168.20.20 | utmstack | ban | 23h57m
-```
-
-**PENDING dans UTMStack :**
-```bash
-docker exec -it $(docker ps -q -f name=utmstack_postgres) psql -U postgres -d utmstack -c \
-"SELECT execution_status, COUNT(*) FROM utm_alert_response_rule_execution GROUP BY execution_status;"
-# → COMPLETED | 631
-# → Aucun PENDING
-```
+**En conditions réelles**, une adresse publique produit régulièrement des lignes `START` suivies de `BAN`, `BAN RECIDIVE` ou `SKIP`. Leur absence prolongée doit faire soupçonner une panne.
 
 ---
 
@@ -699,6 +482,7 @@ Résultat : des connexions TLS sur le port 443, **sans nom de domaine (SNI)** et
 
 **2. Le conteneur à l'origine (serveur UTMStack).** Les conteneurs Docker ont leurs propres adresses : `ss` sur l'hôte ne les voit pas. On capture les ouvertures de connexion pendant une rafale, ici programmée pour le lendemain matin :
 
+{% raw %}
 ```bash
 sudo tee /root/cap-34160.sh >/dev/null <<'EOS'
 #!/bin/sh
@@ -708,12 +492,15 @@ EOS
 sudo chmod 700 /root/cap-34160.sh
 sudo systemd-run --on-calendar='2026-12-08 06:00:00 Europe/Zurich' --unit=cap-34160 /root/cap-34160.sh
 ```
+{% endraw %}
 
 La capture montre le chemin d'un conteneur Docker Swarm : `172.18.0.3` sur une interface `veth`, puis `docker_gwbridge`, puis la carte réseau du serveur avec traduction en `10.100.1.150`. La connexion aboutit (réponse SYN-ACK en 12 ms). Dans `docker_gwbridge`, le nom `gateway_…` associé à `172.18.0.3` ne contient pas l'identifiant du conteneur, mais le début de son `SandboxID` (ici `6a5768fcaeb0`) :
 
+{% raw %}
 ```bash
 sudo docker ps -q | xargs sudo docker inspect --format '{{.Name}} {{.NetworkSettings.SandboxID}}' | grep 6a5768fcaeb0
 ```
+{% endraw %}
 
 Le conteneur est **`utmstack_event-processor-worker`**, le moteur d'analyse des événements.
 
@@ -760,19 +547,46 @@ La requête ne lit volontairement que ces deux paramètres : la même section co
 
 ---
 
-## Limitations connues : UTMStack v11.2.8 Community Edition
+## Angles morts corrigés en décembre 2026
+
+L'analyse d'une attaque, le 25 décembre, a montré deux trous dans les règles qui déclenchent les flows. Des requêtes d'exploitation d'IIS (CVE-2026-142748 et CVE-2026-105519) venues de `172.105.78.5`, une adresse d'hébergeur public, avaient produit cinq alertes et **aucun bannissement**. L'attaque est restée sans effet : le reverse proxy a répondu 404 aux 108 requêtes, et le seul serveur IIS publié était éteint.
+
+| Trou | Cause | Correction |
+|---|---|---|
+| Adresses publiques en `172.` ignorées par les flows 5001 et 5002 | Les règles écartaient tout ce qui commence par `172.`, alors que seule la plage 172.16.0.0/12 est privée | Seule la plage 172.16.0.0/12 est écartée, par une expression régulière |
+| Tentatives d'exploitation explicites non bannies | Les signatures `ET EXPLOIT` ne figuraient pas dans la règle du flow 5002 | Ajoutées, mais seulement dans le sens `to_server`, pour ne pas bannir un serveur contacté par une machine du lab |
+
+Validé dans la nuit suivante : `172.105.78.27`, une adresse voisine, a été bannie par le flow 5002. Un premier ban sur une signature `ET EXPLOIT` n'a pas encore été observé.
+
+---
+
+## Quand la chaîne tombe : le chien de garde
+
+Le SOAR dépend de services qui tournent sur OPNsense. Le 26 décembre 2026, Suricata, CrowdSec et son module de blocage ont été tués par manque de mémoire, et la panne est restée invisible pendant 19 heures. Deux protections ont été ajoutées :
+
+- **`soc-watchdog.sh`** relance ces trois services s'ils sont arrêtés, toutes les 5 minutes, et envoie un message `SOC_WATCHDOG` à UTMStack ;
+- la règle [« SOC Watchdog - Security Service Down on OPNsense (lab) »](11-correlations-yaml.html#règles-du-soar) en fait une alerte.
+
+La cause et la correction sont décrites au [chapitre 07](07-custom-rules.md#partie-7--un-seul-redémarrage-nocturne-et-un-chien-de-garde).
+
+> ⚠️ **Limite.** Le chien de garde passe par le même canal que le reste : il ne signale ni l'arrêt complet d'OPNsense, ni une coupure de la remontée des journaux. Une vérification hors d'UTMStack (absence d'événements Suricata depuis 30 minutes) reste à mettre en place.
+
+---
+
+## Limitations connues : UTMStack v11 Community Edition
 
 | Limitation | Description | Contournement |
 |---|---|---|
-| **PENDING permanent** | UTMStack ne marque jamais COMPLETED via gRPC, même avec exit 0 | Cron purge toutes les 5 min |
+| **PENDING permanent** (v11.2.8) | Exécutions jamais marquées terminées ; `EXECUTED` depuis la v11.3.0 | Purge conservée toutes les 5 min |
+| **Valeurs refusées** (v11.4) | Horodatage, longitude négative et IPv6 bloqués par le contrôle #2836, sans alerte | Ne pas les transmettre, surveiller le journal du backend |
 | **Alert ID non exposé** | `$(alertId)`, `$(id)`, `$(uuid)` retournent null dans les variables SOAR | Fermeture via cron (15 min) |
 | **API Keys bloquées** | UI Enterprise : la table `api_keys` existe en base mais l'interface est verrouillée | Token JWT browser (13 mois) dans `/conf/utmstack_token.txt` |
-| **Playbooks built-in** | 17 rules prédéfinies Windows/Linux, toutes désactivées, aucune pour Suricata/réseau | Créer des flows custom (5000/5001) |
+| **Playbooks intégrés** (v11.2.8) | 17 règles prédéfinies Windows/Linux, toutes désactivées, aucune pour Suricata ou le réseau | Créer ses propres flows (5000 à 5002) |
 | **Create Flow button** | Non fonctionnel sauf Edge (Update Flow seulement) | Modifier `rule_cmd` via PostgreSQL |
 
 ---
 
-> ℹ️ *Testé sur UTMStack v11.2.8, agent Windows v11.1.4, OPNsense 26.1, CrowdSec 1.6.x*
+> ℹ️ *Chaîne SOAR vérifiée sur UTMStack v11.4.11 CE et OPNsense 26.7.11, décembre 2026. Première version du chapitre : UTMStack v11.2.8, OPNsense 26.1, CrowdSec 1.6.x.*
 
 ---
 

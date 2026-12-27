@@ -14,7 +14,7 @@
 
 🇬🇧 *English version: coming soon*
 
-> ⚠️ **Mise à jour UTMStack v11.3.0 (novembre 2026).** La v11.3.0 remplace les champs `log.*` par `event.*` : les règles de corrélation écrites pour v11.2 ne se déclenchent plus. La [bibliothèque de règles](rules/) et le [chapitre 11](docs/11-correlations-yaml.md) ont été migrés et revalidés. Les autres chapitres décrivent encore l'état v11.2 et seront révisés progressivement. L'état complet du dépôt pour v11.2 reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final). Le lab tourne en **v11.4.11** depuis le 22 décembre 2026 (mises à jour appliquées à la main, voir le [chapitre 05](docs/05-soar.md)) ; les règles ont été validées en v11.3.0.
+> ⚠️ **État de la documentation (27 décembre 2026).** Le lab tourne en **v11.4.11** depuis le 22 décembre 2026, avec des mises à jour appliquées à la main ([chapitre 01, section 12](docs/01-installation.md#12-mettre-à-jour-utmstack-à-la-main)). La v11.3.0 a remplacé les champs `log.*` par `event.*` : les règles de corrélation écrites pour v11.2 ne se déclenchent plus. La [bibliothèque de règles](rules/) et le [chapitre 11](docs/11-correlations-yaml.md) sont migrés. Les chapitres 01, 02, 03, 05, 07, 11 et 12 décrivent l'état actuel ; les chapitres 06 (SOC AI), 08 et 10 contiennent encore des constats faits en v11.2, signalés comme tels. L'état complet pour v11.2 reste dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final).
 
 ---
 
@@ -23,18 +23,18 @@
 | Guide | Description |
 |-------|-------------|
 | [00 : À qui s'adresse ce lab](docs/00-public.md) | Publics visés, et ce que ce lab n'est pas |
-| [01 : Installation et architecture](docs/01-installation.md) | Installation VMware, bug DHCP critique, optimisations lab |
-| [02 : Intégration Suricata](docs/02-suricata.md) | Pipeline OPNsense → UTMStack port 7019, syslog-ng, cartes VMXNET3 pour le mode IPS |
+| [01 : Installation et architecture](docs/01-installation.md) | Installation VMware, bug DHCP critique, optimisations lab, mise à jour manuelle d'UTMStack |
+| [02 : Intégration Suricata](docs/02-suricata.md) | Pipeline OPNsense → UTMStack port 7019, syslog-ng, cartes VMXNET3 et mémoire pour le mode IPS, clé abuse.ch |
 | [03 : Intégration CrowdSec](docs/03-crowdsec.md) | Décisions CrowdSec → UTMStack, whitelist Azure/Cloudflare + réseaux internes |
 | [04 : Dashboards](docs/04-dashboards.md) | Visualisations Suricata & CrowdSec dans UTMStack |
 | [05 : SOAR et automatisation](docs/05-soar.md) | Réponse automatique aux incidents via playbooks UTMStack, bannissement prolongé des récidivistes, liste d'exclusion du renseignement sur les menaces |
 | [06 : SOC AI](docs/06-soc-ai.md) | Analyse automatique des alertes : architecture backend, limites du prompt natif |
-| [07 : Règles Suricata avancées](docs/07-custom-rules.md) | suricata-update, NF Rules networkforensic.dk, IPS drop mode, CINS, règle custom DVR/IoT |
+| [07 : Règles Suricata avancées](docs/07-custom-rules.md) | suricata-update, NF Rules networkforensic.dk, IPS drop mode, CINS, règle custom DVR/IoT, redémarrage nocturne unique et chien de garde |
 | [08 : Audit NTLM et migration Kerberos](docs/08-ntlm-audit.md) | WEF, GPO, Intune, dashboard SIEM, roadmap Phase 1→3, Server 2025 |
 | [09 : Pipeline SOC augmenté par IA locale](docs/09-pipeline-llm.md) | Ollama + n8n, tri déterministe, threat intelligence, comparatif LLM |
 | [10 : Intégrations agents et sources de logs](docs/10-integrations-agents.md) | Agents Windows/Linux, M365, Azure Event Hub, SOC AI natif |
 | [10b : Sysmon, déploiement et configuration](docs/10-sysmon.md) | Sysmon v15.21, méthode registre ANSSI, WEF self-subscription → UTMStack |
-| [11 : Règles de corrélation YAML](docs/11-correlations-yaml.md) | Migration v11.3.0, 48 règles personnalisées (séries W, WD, S, L, M, A et clones de règles natives), 34 techniques MITRE ATT&CK |
+| [11 : Règles de corrélation YAML](docs/11-correlations-yaml.md) | Migration v11.3.0, 55 règles personnalisées (séries W, WD, S, L, M, A, règles du SOAR et clones de règles natives), 39 techniques MITRE ATT&CK |
 | [12 : Scanners Internet](docs/12-scanners-internet.md) | Couverture des règles NF mesurée, règles locales Modat, BinaryEdge, Censys et Group-IB, tableau de bord « Scanners Internet » |
 | [13 : Et pour une PME à petit budget ?](docs/13-pme-petit-budget.md) | Blocage des scanners sur six pare-feu propriétaires, priorités concrètes pour une PME sans SIEM |
 
@@ -42,7 +42,9 @@
 |--------|-------------|
 | [Checklist Migration OPNsense 26.1](docs/06-migration-checklist.md) | Points de vigilance après la migration OPNsense 25.7 → 26.1 |
 | [Réduction du bruit : règles de corrélation](docs/correlation-rules-tuning.md) | Alert fatigue, diagnostic OpenSearch/PostgreSQL, automatisation post-restart |
-| [Bibliothèque de règles personnalisées](rules/) | 48 règles YAML pour v11.3.0, avec leur statut de validation, et les règles retirées |
+| [Bibliothèque de règles personnalisées](rules/) | 55 règles YAML pour v11.3.0 et suivantes, avec leur statut de validation, et les règles retirées |
+| [Scripts](scripts/) | SOAR, redémarrage nocturne de Suricata, chien de garde, règles NF, Modat et BinaryEdge, redémarrage du backend : rôle, machine et planification de chacun |
+| [Configurations OPNsense](configs/opnsense/) | Hook de démarrage `98-soar-ban`, tâches cron |
 | [Workflows Pipeline IA](scripts/) | JSON n8n, scripts heartbeat systemd, Modelfiles Ollama |
 | [Scripts WEF NTLM](scripts/) | Deploy-WEF-NTLM-GPO.ps1, Intune, Detect, ntlm-subscription.xml |
 | [Configurations Sysmon](configs/sysmon/) | sysmon-workstation.xml, sysmon-dc.xml, sysmon-wef-subscription.xml, schéma 4.91 |
@@ -51,7 +53,7 @@
 
 ## 🎯 Règles de corrélation YAML custom
 
-48 règles pour UTMStack v11.3.0, organisées par source de logs. 28 sont validées par un test réel en v11.3.0, 3 en passif ; 5 ne sont pas testables dans le lab ; les 12 règles Azure sont réécrites mais pas encore revalidées. Le statut de chaque règle est dans le [README de la bibliothèque](rules/README.md).
+55 règles pour UTMStack v11.3.0 et suivantes, organisées par source de logs. 35 sont validées par un test ou un cas réel, 3 en passif ; 5 ne sont pas testables dans le lab ; les 12 règles Azure sont réécrites mais pas encore revalidées. Le statut de chaque règle est dans le [README de la bibliothèque](rules/README.md).
 
 | Série | Dossier | Règles | Techniques MITRE |
 |-------|---------|--------|-----------------|
@@ -61,7 +63,8 @@
 | L : Linux auditd | [rules/linux/](rules/linux/) | L1→L2 | Brute force SSH, sudo |
 | M : Microsoft 365/Entra ID | [rules/microsoft-365/](rules/microsoft-365/) | Brute Force, Password Spray, Impossible Travel, Mailbox Activity, M2, M6→M8, M10, M12, M14 | Force brute, pays inhabituel, vol de session, consentement OAuth, audit, étiquetage Purview, accès conditionnel |
 | A : Azure Activity Log | [rules/azure/](rules/azure/) | A1→A11 (non revalidées) | Attribution de rôle, Key Vault, verrous de ressources, destruction bloquée |
-| Clones et supervision | [rules/suricata/](rules/suricata/), [rules/pipeline/](rules/pipeline/) | Clone 876, heartbeat | Alertes Suricata moyennes hors balayages bloqués, supervision du pipeline SOC |
+| Suricata et SOAR | [rules/suricata/](rules/suricata/), [rules/soar/](rules/soar/) | Clones 875, 876, 525 et 530, déclencheurs des flows 5001 et 5002, connexions sortantes, SOC Watchdog | Attaques entrantes, scans, tunnels, poste interne vers une adresse signalée, service de sécurité arrêté |
+| Supervision | [rules/pipeline/](rules/pipeline/) | Heartbeat | Supervision du pipeline SOC |
 
 → [README détaillé de la bibliothèque](rules/README.md)
 
@@ -74,7 +77,7 @@
 | **SIEM** | UTMStack v11.4.11 Community Edition |
 | **Hôte** | HP Elite Tower 800 G9, i7-14700, 64 GB RAM |
 | **Hyperviseur** | VMware Workstation |
-| **Firewall / IDS** | OPNsense 26.7 + Suricata 8.0.8 |
+| **Firewall / IDS** | OPNsense 26.7.11 + Suricata 8.0.9 |
 | **OS SIEM** | Ubuntu 24.04 LTS (10.100.1.150) |
 | **Active Directory** | Windows Server 2025, topologie multi-sites (2 DC, 2 sites AD) |
 | **Agents Windows** | DC01-MAIN-SITE, DC01-RM, gest-srv, un poste géré par Intune (Win 11 24H2), WIN11-AD-TESTS (Win 11 24H2) |
@@ -86,16 +89,17 @@
 
 ## 🔩 Stack technique
 
-- **IDS** : Suricata 8.0.8 sur OPNsense, Emerging Threats Open, NF Rules et règles custom
+- **IDS** : Suricata 8.0.9 sur OPNsense, Emerging Threats Open, NF Rules et règles custom
 - **HIDS** : CrowdSec et bouncer OPNsense, blocage en temps réel, whitelist étendue
-- **SOAR** : UTMStack Incident Response + SSH → CrowdSec
+- **SOAR** : UTMStack Incident Response + SSH → CrowdSec, bannissement de 24 h, 7 jours pour les récidivistes
+- **Chien de garde** : Suricata et CrowdSec relancés automatiquement, alerte dans UTMStack
 - **WEF** : Windows Event Forwarding, self-subscription locale : NTLM et Sysmon → ForwardedEvents → UTMStack
 - **M365** : API O365 Management : Entra ID, Exchange, SharePoint, événements MDE
 - **Azure** : Event Hub (Activity Log + Event Grid) → index `v11-log-azure-*`
 - **SOC AI** : module natif UTMStack + pipeline n8n custom (Ollama local)
 - **Pipeline IA** : Ollama (Llama 3.1 8B) et n8n, tri déterministe, enrichissement AbuseIPDB/GreyNoise/OTX/ThreatFox
 - **Sysmon** : v15.21, schéma 4.91, méthode registre ANSSI, collecte WEF → UTMStack
-- **Règles personnalisées** : 48 règles YAML pour v11.3.0, 34 techniques MITRE ATT&CK
+- **Règles personnalisées** : 55 règles YAML pour v11.3.0 et suivantes, 39 techniques MITRE ATT&CK
 
 ---
 

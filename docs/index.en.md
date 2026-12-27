@@ -1,6 +1,7 @@
 ---
-title: "UTMStack Lab: Deployment Guide | DoIt4Everyone"
-description: "UTMStack v11.2.8 Community Edition: Deployment guide for lab environment. Swiss SME IT consultant. VMware, Suricata, CrowdSec, SOAR."
+title: "UTMStack Lab: overview in English | DoIt4Everyone"
+description: "English overview of the UTMStack Lab documentation: a UTMStack v11 Community Edition SOC lab for Swiss SMEs, with OPNsense, Suricata, CrowdSec and automated response."
+lang: en
 ---
 <style>
   header, footer { display: none !important; }
@@ -24,95 +25,39 @@ description: "UTMStack v11.2.8 Community Edition: Deployment guide for lab envir
 
 # UTMStack Lab 🛡️
 
-**UTMStack v11.2.8 Community Edition: Deployment Guide**
-*Lab environment · Independent IT Consultant · Switzerland 🇨🇭*
+A documented SOC lab built on **UTMStack v11.4.11 Community Edition**, with OPNsense, Suricata, CrowdSec, automated response (SOAR), Windows and Microsoft 365 log sources, and a local LLM pipeline.
 
-> 🇫🇷 [Version française disponible](index.md)
+> ⚠️ **The chapters are written in French.** This page is an overview; a full English version is not available yet. Scripts, rules and configuration files are in the [GitHub repository](https://github.com/doit4everyone/utmstack-lab).
 
----
+> 🇫🇷 [Page d'accueil en français](../)
 
-## 📋 Table of Contents
+| Chapter (in French) | Topic |
+|---|---|
+| [00](00-public.md) | Who this lab is for |
+| [01](01-installation.md) | Installation and architecture, manual updates |
+| [02](02-suricata.md) | Suricata integration (OPNsense → UTMStack) |
+| [03](03-crowdsec.md) | CrowdSec integration |
+| [04](04-dashboards.md) | Dashboards |
+| [05](05-soar.md) | SOAR: automatic bans through CrowdSec |
+| [06](06-soc-ai.md) | Built-in SOC AI module |
+| [07](07-custom-rules.md) | Advanced Suricata rules, nightly restart and watchdog |
+| [08](08-ntlm-audit.md) | NTLM audit and Kerberos migration |
+| [09](09-pipeline-llm.md) | SOC pipeline with a local LLM (Ollama and n8n) |
+| [10](10-integrations-agents.md) | Agents and log sources |
+| [10](10-sysmon.md) | Sysmon deployment |
+| [11](11-correlations-yaml.md) | YAML correlation rules (55 rules, 39 MITRE ATT&CK techniques) |
+| [12](12-scanners-internet.md) | Internet scanners: coverage and local rules |
+| [13](13-pme-petit-budget.md) | What a small business on a tight budget can learn from this lab |
 
-1. [Lab Environment](#lab-environment)
-2. [Available Guides](#available-guides)
-   - [Installation & Architecture](#-installation--architecture)
-   - [Suricata Integration](#-suricata-integration-opnsense)
-   - [CrowdSec Integration](#-crowdsec-integration)
-   - [UTMStack Dashboards](#-utmstack-dashboards)
-   - [SOAR & Automation](#-soar--automation)
-   - [OPNsense Post-Migration Checklist](#-opnsense-post-migration-checklist)
-3. [Documentation Roadmap](#documentation-roadmap)
-4. [Support the Project](#support-the-project)
-
----
-
-## Lab Environment
+## Lab environment
 
 | Component | Details |
-|-----------|---------|
-| **UTMStack** | v11.2.8 Community Edition |
-| **Physical Host** | HP ProDesk 400 G2 Mini, i7-6700, 32 GB RAM |
-| **Hypervisor** | VMware Workstation |
-| **Firewall** | OPNsense 26.1 |
-| **UTMStack OS** | Ubuntu 24.04 |
-| **Windows Agents** | gest-srv (10.100.1.16), DC01 (10.100.1.1) |
+|---|---|
+| SIEM | UTMStack v11.4.11 Community Edition, Ubuntu 24.04 |
+| Host | HP Elite Tower 800 G9, i7-14700, 64 GB RAM, VMware Workstation |
+| Firewall / IDS | OPNsense 26.7.11, Suricata 8.0.9 |
+| Active Directory | Windows Server 2025, two sites |
 
 ---
 
-## ✅ Available Guides
-
-### 🔧 Installation & Architecture
-[→ UTMStack v11 Installation on VMware Workstation](01-installation.md)
-
-VM configuration, installation procedure, post-install optimizations, important ports.
-
-### 🔍 Suricata Integration (OPNsense)
-[→ OPNsense → UTMStack Pipeline](02-suricata.md)
-
-Syslog architecture, native parser port 7019, OPNsense services, file rotation handling.
-
-### 🛡️ CrowdSec Integration
-[→ CrowdSec → UTMStack](03-crowdsec.md)
-
-Decision forwarding script, persistent service, CrowdSec dashboard.
-
-### 📊 UTMStack Dashboards
-[→ Building Suricata & CrowdSec Dashboards](04-dashboards.md)
-
-OpenSearch visualizations, v11-log-suricata-* index, geolocation fields.
-
-### ⚡ SOAR & Automation
-[→ Automated CrowdSec Playbooks](05-soar.md)
-
-YAML correlation rules, SOAR flows, automatic IP banning via SSH.
-
-### 📋 OPNsense Post-Migration Checklist
-[→ OPNsense 26.1: Key Points](06-migration-checklist.md)
-
-GUI port 8081, OpenVPN TLS static key, syslog-ng restart hook.
-
----
-
-## 📅 Documentation Roadmap
-
-| Volume | Content | Pages | Status |
-|--------|---------|-------|--------|
-| V1 | Installation & Architecture | ~35p | 🟡 In Progress |
-| V2 | SIEM Configuration | ~45p | 📋 Planned |
-| V3 | Additional Modules | ~40p | 📋 Planned |
-| V4 | SOAR & Incident Response | ~30p | 📋 Planned |
-| V5 | Red Team / Kali Validation | ~70p | 📋 Planned |
-
----
-
-## ☕ Support the Project
-
-These guides represent dozens of hours of testing in real environments.
-
-👉 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/R5R31YHNIB)
-
----
-
-ℹ️ *References and writing assistance provided by AI, with final human validation.*
-
-Hosted on GitHub Pages · Theme by [orderedlist](https://github.com/orderedlist)
+ℹ️ *Writing assisted by AI, with final human validation.*

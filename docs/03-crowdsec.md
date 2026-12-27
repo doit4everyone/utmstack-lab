@@ -1,6 +1,6 @@
 ---
 title: "Intégration CrowdSec → UTMStack | DoIt4Everyone"
-description: "Procédure d'intégration CrowdSec dans UTMStack v11.2.8. Forwarding des décisions, bouncer OPNsense, whitelist Azure, dashboard."
+description: "Procédure d'intégration CrowdSec dans UTMStack v11. Forwarding des décisions, bouncer OPNsense, whitelist Azure, dashboard."
 lang: fr
 ---
 <style>
@@ -43,7 +43,7 @@ UTMStack (dataType: syslog, index v11-log-syslog-*)
 Ingest pipeline crowdsec-country → champ crowdsec_country
 ```
 
-> ℹ️ CrowdSec ne dispose pas d'un parseur natif dans UTMStack v11.2.8 : les décisions arrivent dans l'index syslog général et sont filtrées par la présence du tag `CROWDSEC_BAN` dans le champ `raw`. Un ingest pipeline OpenSearch (`crowdsec-country`) extrait ensuite le code pays comme champ structuré (voir `04-dashboards.md`).
+> ℹ️ CrowdSec ne dispose pas d'un parseur natif dans UTMStack v11 : les décisions arrivent dans l'index syslog général et sont filtrées par la présence du tag `CROWDSEC_BAN` dans le champ `raw`. Un ingest pipeline OpenSearch (`crowdsec-country`) extrait ensuite le code pays comme champ structuré (voir `04-dashboards.md`).
 
 > ⚠️ **Quota Community** : la version Community de CrowdSec Central est limitée à **500 signalements/mois**. Sans déduplication, chaque alerte Suricata sur une IP déjà connue génère un signalement supplémentaire et épuise rapidement le quota. La vérification `cscli decisions list --ip` dans `soar_ban.sh` est critique pour préserver ce quota.
 
@@ -180,7 +180,7 @@ Dans UTMStack → **Log Explorer** → filtre `raw CONTAINS CROWDSEC_BAN` : le m
 
 ## Format du message syslog
 
-Chaque décision CrowdSec génère une ligne syslog au format JSON :
+Chaque décision CrowdSec génère une ligne syslog au format JSON. Les bans du SOAR (`soar_ban.sh`, [chapitre 05](05-soar.md)) y ajoutent la position de l'adresse, dans les champs `lat` et `lon` :
 
 ```
 CROWDSEC_BAN {"event_type":"ban","ip":"<IP>","reason":"<scénario>","country":"<code ISO>","as":"<ASN>","type":"ban"}
@@ -220,24 +220,24 @@ service crowdsec reload
 ## Vérification des services au démarrage
 
 ```bash
-service suricata_syslog status
+service syslog-ng status
 service crowdsec_to_syslog status
 service crowdsec status
+service crowdsec_firewall status
 netstat -an | grep "10.100.1.16"
 ```
 
-Résultat attendu :
+Chaque service doit répondre `is running`, et `netstat` montrer deux connexions :
 ```
-suricata_syslog is running as pid XXXX
-crowdsec_to_syslog is running as pid XXXX
-crowdsec is running as pid XXXX
 tcp4 ... 10.100.1.254.XXXXX  10.100.1.16.7014  ESTABLISHED  ← CrowdSec
 tcp4 ... 10.100.1.254.XXXXX  10.100.1.16.7019  ESTABLISHED  ← Suricata
 ```
 
+> ⚠️ **`crowdsec_firewall` est le module de blocage.** S'il est arrêté, CrowdSec continue à enregistrer les bans, mais plus aucune adresse n'est bloquée. Un chien de garde relance CrowdSec, ce module et Suricata toutes les 5 minutes et prévient UTMStack : voir le [chapitre 07](07-custom-rules.md#partie-7--un-seul-redémarrage-nocturne-et-un-chien-de-garde).
+
 ---
 
-> ℹ️ *Testé sur OPNsense 26.1, CrowdSec 1.6.x, UTMStack v11.2.8*
+> ℹ️ *En service sur OPNsense 26.7.11 et UTMStack v11.4.11, décembre 2026. Testé à l'origine sur OPNsense 26.1, CrowdSec 1.6.x et UTMStack v11.2.8.*
 
 ---
 
