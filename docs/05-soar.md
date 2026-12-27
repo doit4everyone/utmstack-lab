@@ -557,7 +557,7 @@ L'analyse d'une attaque, le 25 décembre, a montré deux trous dans les règles 
 | Adresses publiques en `172.` ignorées par les flows 5001 et 5002 | Les règles écartaient tout ce qui commence par `172.`, alors que seule la plage 172.16.0.0/12 est privée | Seule la plage 172.16.0.0/12 est écartée, par une expression régulière |
 | Tentatives d'exploitation explicites non bannies | Les signatures `ET EXPLOIT` ne figuraient pas dans la règle du flow 5002 | Ajoutées, mais seulement dans le sens `to_server`, pour ne pas bannir un serveur contacté par une machine du lab |
 
-Validé dans la nuit suivante : `172.105.78.27`, une adresse voisine, a été bannie par le flow 5002. Un premier ban sur une signature `ET EXPLOIT` n'a pas encore été observé.
+Validé dans les heures suivantes : `139.162.182.135`, une adresse du même hébergeur qui tentait la même faille, a été bannie automatiquement le soir même (19:13), puis `172.105.78.27`, une adresse voisine de la première, dans la nuit (00:26). Les alertes portaient les signatures `ET EXPLOIT` de CVE-2026-142748 : les deux corrections fonctionnent.
 
 ---
 
