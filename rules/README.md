@@ -90,7 +90,7 @@ Légende : ✅ validée en v11.3.0 par un test réel ; 🔵 validée en passif (
 
 | Fichier | Event ID | Technique MITRE | Statut | Notes |
 |---|---|---|---|---|
-| [windows-defender-malware-detected.yml](windows-defender/windows-defender-malware-detected.yml) | 1116 | T1587.001 | ✅ | Le champ s'appelle `Threat Name`, avec une espace |
+| [windows-defender-malware-detected.yml](windows-defender/windows-defender-malware-detected.yml) | 1116 | T1204.002 | ✅ | Le champ s'appelle `Threat Name`, avec une espace |
 | [windows-defender-tamper-protection.yml](windows-defender/windows-defender-tamper-protection.yml) | 5013 | T1562.001 | ✅ | Exclusion de `Changed Type` dans les deux langues (`Ignoré`, `Ignored`) |
 | [windows-defender-exclusion-added.yml](windows-defender/windows-defender-exclusion-added.yml) | 5007 | T1562.001 | ✅ | Critère positif : seules les écritures sous `\Exclusions\` déclenchent |
 | [windows-defender-realtime-disabled.yml](windows-defender/windows-defender-realtime-disabled.yml) | 5001 | T1562.001 | ⚠️ | Non testable : bloquée par la Tamper Protection |
@@ -111,14 +111,14 @@ Légende : ✅ validée en v11.3.0 par un test réel ; 🔵 validée en passif (
 | [o365-entra-password-spray.yml](microsoft-365/o365-entra-password-spray.yml) | UserLoginFailed | T1110.003 | ✅ | 10 échecs depuis la même IP en 30 min (`afterEvents`) |
 | [o365-impossible-travel.yml](microsoft-365/o365-impossible-travel.yml) | UserLoggedIn | T1078 | ✅ | Corrélation sur `event.UserKey` ; angle mort des lots O365 (voir plus bas) |
 | [o365-mailbox-activity-other-country.yml](microsoft-365/o365-mailbox-activity-other-country.yml) | MailItemsAccessed | T1539 | ✅ | Complète Impossible Travel et couvre le rejeu d'un cookie de session |
-| [m2-oauth-app-consent.yml](microsoft-365/m2-oauth-app-consent.yml) | Consent to application. | T1550.001 | ✅ | |
+| [m2-oauth-app-consent.yml](microsoft-365/m2-oauth-app-consent.yml) | Consent to application. | T1528 | ✅ | |
 | [m6-entra-group-member-added.yml](microsoft-365/m6-entra-group-member-added.yml) | Add member to group. | T1098.003 | ✅ | Exclusion des ServicePrincipals Microsoft |
 | [m7-entra-user-created.yml](microsoft-365/m7-entra-user-created.yml) | Add user. | T1136.003 | ✅ | Exclusion d'Entra Connect (`ConnectSyncProvisioning`) |
 | [m8-audit-log-disabled.yml](microsoft-365/m8-audit-log-disabled.yml) | Set-AdminAuditLogConfig | T1562.008 | ✅ | Se déclenche sur toute exécution de la commande, pas seulement sur une désactivation : `Parameters` n'est pas filtrable |
 | [m10-purview-autolabel-match.yml](microsoft-365/m10-purview-autolabel-match.yml) | AutoSensitivityLabelRuleMatch | T1567 | ✅ | Étiquetage automatique Purview (Business Premium avec le module Purview Suite dans le lab) |
 | [m12-exchange-external-mailbox-access.yml](microsoft-365/m12-exchange-external-mailbox-access.yml) | MailItemsAccessed | T1114.002 | ⚠️ | `ExternalAccess = true` désigne un accès par un tiers extérieur à l'organisation, impossible à provoquer dans le lab |
 | [m14-signin-blocked-ca.yml](microsoft-365/m14-signin-blocked-ca.yml) | UserLoginFailed | T1078.004 | ✅ | Tout blocage par l'accès conditionnel (`BlockedByConditionalAccess`) |
-| [o365-mde-malware-deleted.yml](microsoft-365/o365-mde-malware-deleted.yml) | FileDeleted (Endpoint) | T1070 | ⚠️ | Sans source dans le lab : aucun poste intégré à MDE ; le workload Endpoint semble correspondre à Endpoint DLP, à vérifier |
+| [o365-mde-malware-deleted.yml](microsoft-365/o365-mde-malware-deleted.yml) | FileDeleted (Endpoint) | T1204.002 | ⚠️ | Sans source dans le lab : aucun poste intégré à MDE ; le workload Endpoint semble correspondre à Endpoint DLP, à vérifier |
 
 > ⚠️ **Impossible Travel, angle mort des lots O365** : `afterEvents` cherche dans les événements déjà indexés. Quand O365 livre la connexion légitime et la connexion étrangère dans le même lot, aucune ne voit l'autre. L'angle mort est aléatoire. La règle « Mailbox Activity From Another Country » le compense : l'activité de messagerie arrive dans un lot postérieur à la connexion.
 
@@ -162,17 +162,17 @@ Légende : ✅ validée en v11.3.0 par un test réel ; 🔵 validée en passif (
 
 | Fichier | Opération Azure | Technique MITRE | Notes |
 |---|---|---|---|
-| [a1-azure-storage-keys-listed.yml](azure/a1-azure-storage-keys-listed.yml) | Storage, listKeys | T1552.005 | Volume élevé : services automatiques Azure |
+| [a1-azure-storage-keys-listed.yml](azure/a1-azure-storage-keys-listed.yml) | Storage, listKeys | T1552 | Volume élevé : services automatiques Azure |
 | [a2-azure-resource-group-deleted.yml](azure/a2-azure-resource-group-deleted.yml) | resourceGroups, delete | T1485 | |
 | [a3-azure-vm-deallocated.yml](azure/a3-azure-vm-deallocated.yml) | virtualMachines, deallocate et delete | T1529 | |
 | [a4a-azure-nsg-created-modified.yml](azure/a4a-azure-nsg-created-modified.yml) | networkSecurityGroups, write | T1562.007 | NSG entier |
 | [a4b-azure-nsg-rule-modified.yml](azure/a4b-azure-nsg-rule-modified.yml) | securityRules, write | T1562.007 | Règle individuelle, signal plus fort |
-| [a5-azure-storage-keys-eventhub.yml](azure/a5-azure-storage-keys-eventhub.yml) | Event Hub authorizationRules, listKeys | T1552.005 | Clés SAS Event Hub |
+| [a5-azure-storage-keys-eventhub.yml](azure/a5-azure-storage-keys-eventhub.yml) | Event Hub authorizationRules, listKeys | T1552 | Clés SAS Event Hub |
 | [a6-azure-arm-deployment.yml](azure/a6-azure-arm-deployment.yml) | deployments, write | T1072 | Se déclenche aussi sur les déploiements implicites du portail |
 | [a7-azure-role-assignment.yml](azure/a7-azure-role-assignment.yml) | roleAssignments, write et delete | T1078.004 | |
 | [a8-azure-diagnostic-settings.yml](azure/a8-azure-diagnostic-settings.yml) | diagnosticSettings, write | T1562.008 | Renommée : la suppression est couverte par une règle native |
 | [a9-azure-keyvault.yml](azure/a9-azure-keyvault.yml) | Key Vault, delete | T1485 | Renommée : réduite à la suppression pour ne plus doublonner une règle native |
-| [a10-azure-resource-lock.yml](azure/a10-azure-resource-lock.yml) | locks, write et delete | T1562.007 | A10 suivie d'A11 : signal d'urgence |
+| [a10-azure-resource-lock.yml](azure/a10-azure-resource-lock.yml) | locks, write et delete | T1562 | A10 suivie d'A11 : signal d'urgence |
 | [a11-azure-deletion-blocked-lock.yml](azure/a11-azure-deletion-blocked-lock.yml) | delete en échec (ScopeLocked) | T1485 | **Non migrée** (`log.*`) |
 
 > ⚠️ **Prérequis Azure** : Event Hub de niveau **Standard** (pas Essentiel/Basic) et un groupe de consommateurs dédié `utmstack`.

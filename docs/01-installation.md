@@ -45,7 +45,7 @@ description: "Guide complet installation UTMStack v11.2.8 Community Edition sous
 5. [Vérification de l'installation](#5-vérification-de-linstallation)
    - [5.1 Lancement manuel](#51-lancement-manuel-de-linstallateur-si-nécessaire)
 6. [Optimisations post-installation](#6-optimisations-post-installation)
-7. [Ports importants](#7-ports-importants-v1128)
+7. [Ports importants](#7-ports-importants)
 8. [Snapshots recommandés](#8-snapshots-recommandés)
 9. [Credentials](#9-credentials)
 10. [RAM minimum réelle : la leçon du 29 juin 2026](#10-ram-minimum-réelle--la-leçon-du-29-juin-2026)
@@ -281,6 +281,8 @@ docker stack deploy -c /opt/utmstack/compose.yml utmstack
 docker service ls   # Vérifier 1/1
 ```
 
+> ℹ️ `v11.2.8` était la version du lab au moment de l'écriture. Indiquer la version **réellement installée** (`grep version /utmstack/updates/version.json`) : une autre valeur changerait la version des conteneurs.
+
 ### 6.7 Réduction RAM VM à 10 GB (lab uniquement)
 
 > ⚠️ **Voir impérativement la [section 10](#10-ram-minimum-réelle--la-leçon-du-29-juin-2026) avant d'appliquer cette étape.** 10 GB suffit au fonctionnement quotidien mais bloque silencieusement le service d'auto-mise à jour d'UTMStack.
@@ -291,7 +293,7 @@ docker service ls   # Vérifier 1/1
 
 ---
 
-## 7. Ports importants v11.2.8
+## 7. Ports importants
 
 | Port | Service | Usage |
 |------|---------|-------|
@@ -347,7 +349,7 @@ L'étape 6.7 recommandait de réduire la VM à **10 GB** après l'installation i
 
 ### Le piège : `UTMStackComponentsUpdater`
 
-UTMStack embarque un service systemd, **`UTMStackComponentsUpdater`**, qui tourne en arrière-plan en permanence et vérifie périodiquement s'il existe une nouvelle version sur GitHub. S'il en trouve une, il tente automatiquement de télécharger les nouvelles images Docker et de redéployer la stack : **sans aucune notification ni demande de confirmation.**
+UTMStack embarque un service systemd, **`UTMStackComponentsUpdater`**, qui tourne en arrière-plan en permanence et interroge toutes les 5 minutes le serveur de l'éditeur (`cm.utmstack.com`). Quand une nouvelle version lui est proposée, il tente automatiquement de télécharger les nouvelles images Docker et de redéployer la stack : **sans aucune notification ni demande de confirmation.**
 
 Le problème : ce processus de mise à jour a besoin de faire tourner temporairement les **anciens et les nouveaux conteneurs en parallèle** pendant la transition, ce qui exige nettement plus de RAM que le fonctionnement normal.
 
@@ -576,10 +578,15 @@ file /root/installer-$V          # exécutable ELF 64 bits attendu, pas une page
 install -m 755 /root/installer-$V /usr/local/bin/utmstack_installer
 sed -i -E "s/\"version\": *\"v11[.0-9]*\"/\"version\": \"$V\"/" /utmstack/updates/version.json
 echo "{\"id\":\"offline\",\"version\":\"$V\",\"edition\":\"community\",\"changelog\":\"Application manuelle\",\"update_locks\":\"\"}" > /utmstack/updates/pending-updates.json
+```
+
+Vérifier ensuite qu'OpenSearch est au moins **jaune** (commande de l'étape 12.4), puis démarrer le service, qui applique le fichier en attente :
+
+```bash
 systemctl start UTMStackComponentsUpdater
 ```
 
-> ⚠️ **Attendre qu'OpenSearch soit jaune avant de démarrer le service.** Sinon, l'application échoue avec `opensearch not ready`, et le service efface le fichier en attente sans réessayer. Il faut alors arrêter le service, attendre le jaune, recréer `pending-updates.json` et recommencer.
+> ⚠️ **Ne pas démarrer le service tant qu'OpenSearch est rouge.** Sinon, l'application échoue avec `opensearch not ready`, et le service efface le fichier en attente sans réessayer. Il faut alors arrêter le service, attendre le jaune, recréer `pending-updates.json` et recommencer.
 
 ---
 

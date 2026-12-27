@@ -35,7 +35,7 @@ Cette page est un guide pas-à-pas, sans le récit : si tu veux comprendre les r
 2. [Piège critique : virtualisation imbriquée et WSL](#2-piège-critique--virtualisation-imbriquée-et-wsl)
 3. [Installation d'Ollama et des modèles](#3-installation-dollama-et-des-modèles)
 4. [Modelfiles : system prompt et fenêtre de contexte](#4-modelfiles--system-prompt-et-fenêtre-de-contexte)
-5. [VM docker-services : les 4 conteneurs](#5-vm-docker-services--les-4-conteneurs)
+5. [VM docker-services : les 5 conteneurs](#5-vm-docker-services--les-5-conteneurs)
 6. [Comptes API threat intelligence](#6-comptes-api-threat-intelligence)
 7. [Base PostgreSQL : table resumes_soc](#7-base-postgresql--table-resumes_soc)
 8. [Import des workflows n8n](#8-import-des-workflows-n8n)
@@ -121,17 +121,17 @@ ollama pull qwen2.5:14b
 
 > ℹ️ **Les deux modèles restent utiles.** Llama 3.1 8B est le modèle du pipeline de rapport en production (voir encadré en tête de page) ; Qwen 2.5 14B reste pertinent pour l'usage conversationnel (Open WebUI, RAG + recherche web) où sa prise d'initiative est un atout plutôt qu'un défaut. Installer les deux.
 
-### Réglages système recommandés
+### Nombre de threads (CPU seul)
 
-Deux variables d'environnement à définir au niveau utilisateur Windows :
+Sur un CPU hybride Intel comme l'i7-14700, limiter l'inférence aux 8 P-cores (cœurs performants) évite de solliciter les E-cores, plus lents, qui ralentissent l'ensemble à cause de la synchronisation couche par couche. Ce réglage se fait dans le Modelfile (section 4) :
 
-```powershell
-[System.Environment]::SetEnvironmentVariable("OLLAMA_NUM_THREADS", "8", "User")
+```
+PARAMETER num_thread 8
 ```
 
-La valeur 8 correspond au nombre de P-cores (performance cores) d'un CPU hybride Intel type i7-14700 : caler le nombre de threads sur les P-cores plutôt que sur le total de threads logiques évite de solliciter les E-cores, plus lents, qui ralentiraient l'ensemble à cause de la synchronisation couche par couche de l'inférence.
+> ⚠️ **Correction de décembre 2026.** Ce guide recommandait une variable d'environnement `OLLAMA_NUM_THREADS`. Elle ne figure pas parmi les variables lues par Ollama, et n'a donc aucun effet.
 
-> ℹ️ Après avoir défini une variable d'environnement, **quitter complètement Ollama** (icône barre des tâches → Quit, pas juste fermer la fenêtre) puis le relancer : sinon la nouvelle valeur n'est pas prise en compte.
+> ℹ️ Après avoir défini une variable d'environnement Ollama, comme celle de la section 4, **quitter complètement Ollama** (icône barre des tâches → Quit, pas juste fermer la fenêtre) puis le relancer : sinon la nouvelle valeur n'est pas prise en compte.
 
 ---
 
@@ -194,6 +194,7 @@ explicitement plutôt que de deviner.
 """
 
 PARAMETER temperature 0.3
+PARAMETER num_ctx 8192
 ```
 
 > ℹ️ Ce system prompt s'applique uniquement à l'usage **conversationnel** (Open WebUI) et au fallback de rédaction du pipeline. Depuis la version v9 du pipeline (squelette pré-rédigé), la consigne réellement déterminante pour le rapport SOC est celle du **prompt utilisateur envoyé par n8n** à chaque appel (voir la section [Import des workflows n8n](#8-import-des-workflows-n8n)), qui prime sur ce system prompt pour la structure et le contenu exact du rapport.
@@ -216,7 +217,7 @@ Par défaut, Ollama applique une fenêtre de contexte de **4096 tokens**. Avec l
 
 > ℹ️ **À ne pas confondre avec une dérive de contenu.** Un rapport qui recycle le même commentaire générique sur plusieurs signatures en fin de liste n'est **pas** un symptôme de troncature de contexte : vérifie toujours le champ `prompt_eval_count` retourné par Ollama avant d'augmenter `num_ctx` : si le prompt consomme largement moins que la limite configurée, le problème est ailleurs (voir [chapitre principal, section 13](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm.html#13-mise-à-jour-production--bascule-vers-llama-31-8b), qui documente ce cas précis et pourquoi il a motivé un changement de modèle plutôt qu'un ajustement de contexte).
 
-Deux façons de corriger, utilisées en complément l'une de l'autre dans ce lab :
+Trois façons de corriger, qui peuvent se compléter :
 
 **A. Variable d'environnement globale**, au niveau Ollama :
 
@@ -229,16 +230,20 @@ Deux façons de corriger, utilisées en complément l'une de l'autre dans ce lab
 > [System.Environment]::GetEnvironmentVariable("OLLAMA_CONTEXT_LENGTH", "User")
 > ```
 
-**B. Paramètre explicite dans la requête**, directement dans le body JSON envoyé par n8n vers l'API Ollama : c'est ce paramètre qui garantit le comportement, indépendamment de la configuration système :
+**B. Paramètre du Modelfile** : la ligne `PARAMETER num_ctx 8192` du Modelfile ci-dessus. Le réglage suit le modèle, quelle que soit l'application qui l'appelle.
+
+**C. Paramètre dans la requête**, à placer **dans l'objet `options`** :
 
 ```json
 {
   "model": "utmstack-analyst-test",
   "prompt": "...",
   "stream": false,
-  "num_ctx": 8192
+  "options": { "num_ctx": 8192 }
 }
 ```
+
+> ⚠️ **Correction de décembre 2026.** Ce guide plaçait `num_ctx` à la racine de la requête, et les workflows n8n publiés font de même. L'API d'Ollama ignore ce champ à cet endroit, sans erreur ([documentation d'Ollama](https://docs.ollama.com/faq)) : dans ces workflows, la fenêtre de 8192 vient en réalité de la variable d'environnement (A). Appliquer A ou B avant d'importer les workflows.
 
 Vérification que le contexte étendu est bien actif :
 
@@ -255,7 +260,7 @@ La colonne `CONTEXT` doit afficher `8192`, pas `4096`.
 
 ---
 
-## 5. VM docker-services : les 4 conteneurs
+## 5. VM docker-services : les 5 conteneurs
 
 Sur une VM Ubuntu dédiée (4 vCPU, 8 Go RAM minimum), avec Docker Engine installé via la méthode officielle APT (pas les snaps).
 
@@ -270,7 +275,7 @@ docker run -d --name n8n -p 5678:5678 \
 
 ### PostgreSQL
 
-Utilisé à la fois pour stocker les rapports générés et pour interroger la base UTMStack (`utm_correlation_rules`) : deux crédentials distincts à configurer dans n8n selon la base ciblée.
+Utilisé à la fois pour stocker les rapports générés et pour interroger la base UTMStack (`utm_correlation_rules`) : deux credentials distincts à configurer dans n8n selon la base ciblée.
 
 ### Qdrant
 
@@ -284,7 +289,7 @@ docker run -d --name qdrant -p 6333:6333 -p 6334:6334 \
 ### Open WebUI
 
 ```bash
-docker run -d --name open-webui -p 3000:3000 \
+docker run -d --name open-webui -p 3000:8080 \
   -v open-webui:/app/backend/data \
   --restart unless-stopped \
   ghcr.io/open-webui/open-webui:main
@@ -331,7 +336,7 @@ URL de recherche SearXNG : http://<IP_DE_LA_VM>:8080/search?q=<query>
 
 ## 6. Comptes API threat intelligence
 
-Trois inscriptions gratuites, aucune carte bancaire requise :
+Quatre inscriptions gratuites, aucune carte bancaire requise :
 
 | Service | Inscription | Où trouver la clé |
 | --- | --- | --- |
@@ -392,14 +397,14 @@ Après import, pour chaque nœud HTTP/PostgreSQL/SMTP, **recréer les credential
 
 | Variable | Où la trouver dans le JSON | Ce qu'il faut y mettre |
 | --- | --- | --- |
-| IP UTMStack / OpenSearch | URL du nœud `HTTP Request` | IP de ta VM UTMStack, port 9200 |
+| IP UTMStack / OpenSearch | URL du nœud `HTTP Request` | IP de ta VM UTMStack, port 9200. Ce port n'est pas publié par défaut : à ouvrir seulement pour la VM `docker-services` |
 | IP Ollama | URL du nœud `HTTP Request1` | IP de l'hôte Windows, port 11434 |
 | Nom du modèle Ollama | Champ `model` dans le body du nœud `HTTP Request1` | `utmstack-analyst-test` (production, Llama) ou `utmstack-analyst-qwen` (référence historique / usage conversationnel) |
 | Path du webhook | Nœud `Webhook Trigger` | ex. `resume-soc-now` |
 | Credentials n8n (HTTP/Postgres) | `credentials.httpBasicAuth.id`, `credentials.postgres.id` | IDs internes n8n, propres à chaque instance : **à recréer manuellement après import**, jamais réutilisables tels quels |
 | Credential SMTP | `credentials.smtp.id` du nœud `Send Email Rapport SOC` (fichiers quotidien uniquement) | À créer manuellement : procédure détaillée en [section 12.4](#124-credential-smtp--pourquoi-il-ne-peut-pas-être-pré-rempli-et-comment-le-créer) |
 | Destinataire email | Champ `toEmail` du nœud `Send Email Rapport SOC` | Ton adresse de réception |
-| Clés API threat intel | Headers des nœuds `AbuseIPDB Check`, `GreyNoise Check`, `OTX Check` | Tes propres clés (voir [section 6](#6-comptes-api-threat-intelligence)) |
+| Clés API threat intel | Headers des nœuds `AbuseIPDB Check`, `GreyNoise Check`, `OTX Check`, et `ThreatFox Check` (en-tête à ajouter) | Tes propres clés (voir [section 6](#6-comptes-api-threat-intelligence)) |
 
 > ℹ️ **La variable la plus importante n'est pas dans ce tableau.** La liste `TERMES_SIGNAL` / `TERMES_BRUIT` / `TERMES_CONTROLE`, dans le nœud `Code in JavaScript`, n'est pas un simple identifiant à remplacer : c'est le cœur de la logique de tri, à adapter en profondeur à ton propre ruleset Suricata/UTMStack et à enrichir dans le temps, à mesure que de nouvelles sources (Windows, O365, Kali red team) apparaissent dans tes alertes. La méthode de construction de cette liste (lecture empirique des signatures réellement rencontrées, catégorisation par préfixe Emerging Threats) est détaillée dans le [chapitre principal](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm.html#comment-la-liste-de-classification-a-été-construite). Un lecteur qui se contente de changer les IP sans revoir cette liste aura un pipeline fonctionnel mais mal calibré pour son environnement.
 >
@@ -506,9 +511,11 @@ journalctl -u soc-pipeline-heartbeat.service --no-pager -n 10
 
 ### 11.5 Créer la règle de corrélation UTMStack
 
-Il n'existe pas de fichier `.yaml` pour les règles de corrélation UTMStack : elles vivent dans la table PostgreSQL `utm_correlation_rules`, avec la condition exprimée dans un petit langage propre à la plateforme (`contains()`, `exists()`, `startsWith()`, combinés en `&&`/`||`).
+Les règles de corrélation vivent dans la table PostgreSQL `utm_correlation_rules`, avec la condition exprimée dans un petit langage propre à la plateforme (`contains()`, `exists()`, `startsWith()`, combinés en `&&`/`||`).
 
-La création se fait via l'interface (**Alerts → Correlation Rules → Create rule**) plutôt qu'en `INSERT` SQL direct : le formulaire garantit que tous les champs requis par le schéma sont renseignés, ce qu'un insert manuel ne peut pas garantir sans connaître l'intégralité des contraintes de la table.
+> ℹ️ La règle est aussi publiée en YAML : [`rules/pipeline/soc-pipeline-heartbeat.yml`](https://github.com/doit4everyone/utmstack-lab/blob/main/rules/pipeline/soc-pipeline-heartbeat.yml). L'importer évite la saisie décrite ci-dessous.
+
+Pour la créer à la main, passer par l'interface (**Threat Management → Correlation Rules → Create rule**) plutôt qu'en `INSERT` SQL direct : le formulaire garantit que tous les champs requis par le schéma sont renseignés, ce qu'un insert manuel ne peut pas garantir sans connaître l'intégralité des contraintes de la table.
 
 **Onglet General Information :**
 

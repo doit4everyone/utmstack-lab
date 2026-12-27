@@ -260,7 +260,7 @@ La méthode pour l'étendre à un autre lab est la même : **observer les signat
 
 ### Exemple vécu : une nouvelle source de bruit, en conditions réelles
 
-La maintenance de cette liste n'est pas théorique. Le jour même de la rédaction de ce chapitre, l'activation du SMTP sur UTMStack (pour l'envoi de ses propres notifications par e-mail) a produit **489 alertes en une heure**, toutes sur la même signature : `NF - Outbound mail setup command EHLO`. La cause, une fois investiguée : UTMStack envoyait une notification par e-mail à chaque déclenchement de règle, y compris pour la règle de heartbeat décrite en section 10, et chaque notification déclenchait à son tour cette signature Suricata, dans une boucle auto-entretenue sans risque réel mais bruyante.
+La maintenance de cette liste n'est pas théorique. Le jour même de la rédaction de ce chapitre, l'activation du SMTP sur UTMStack (pour l'envoi de ses propres notifications par e-mail) a produit **489 alertes en une heure**, toutes sur la même signature : `NF - Outbound mail setup command EHLO`. La cause, une fois investiguée : UTMStack envoyait une notification par e-mail à chaque déclenchement de règle, y compris pour la règle de heartbeat décrite en [section 11](#11-supervision-du-pipeline--détecter-la-panne-silencieuse), et chaque notification déclenchait à son tour cette signature Suricata, dans une boucle auto-entretenue sans risque réel mais bruyante.
 
 Ce cas illustre concrètement le principe : la signature ne figurait dans aucune des trois listes (ni SIGNAL, ni BRUIT, ni CONTRÔLE), elle est tombée en INDÉTERMINÉ, **visible** dans les rapports plutôt que silencieusement ignorée, ce qui a permis de la repérer et de comprendre la boucle le jour même. La correction n'a pas eu lieu dans `TERMES_SIGNAL` mais en amont, directement dans Suricata (`threshold.config`, directive `suppress` ciblée sur l'IP source plutôt que sur l'IP de destination : les relais Microsoft 365 tournant sur plusieurs plages IP, une exclusion par destination unique aurait été contournée dès le lendemain par un relais différent).
 
@@ -391,6 +391,8 @@ L'inférence sur CPU (i7-14700, 20 cœurs) donne des temps de génération de 2 
 
 Pour faire tenir Qwen 14B (Q4, ~10 Go) et Llama 8B (Q4, ~6 Go) confortablement en VRAM avec de la marge, **12 Go est le plancher pratique**, 16 Go laisse de la marge pour tester des modèles plus gros (Mistral Small 24B, ~14 Go en Q4) sans dégradation.
 
+> ℹ️ Les temps ci-dessus datent de la construction du pipeline, sur CPU seul. L'hôte du lab a reçu depuis une RTX 5060 Ti de 16 Go.
+
 ### Panorama des modèles de raisonnement ouverts (2026) : tailles, GPU et coût réel
 
 Au-delà de Qwen 14B, le paysage des modèles ouverts spécialisés en raisonnement s'est beaucoup étoffé. Voici où se situe chaque option, avec des chiffres vérifiés plutôt que des ordres de grandeur approximatifs.
@@ -443,7 +445,7 @@ Au-delà de Qwen 14B, le paysage des modèles ouverts spécialisés en raisonnem
 
 **Voie 3 : API hébergée**, la plus simple : aucun matériel à gérer, facturation au token, quelques centimes par rapport généré. C'est la voie empruntée pour le test Claude Sonnet 5 de la [section suivante](#9-confrontation-avec-un-llm-sans-contrainte--sonnet-5-vs-deepseek-r1-vs-mistral). Le compromis reste la sortie de données hors du lab.
 
-> ℹ️ **Mistral propose un plan gratuit substantiel pour tester.** La "Experiment Plan" de leur API (La Plateforme) donne accès à tous leurs modèles, y compris Mistral Large, avec un plafond généreux de l'ordre d'1 milliard de tokens/mois : largement suffisant pour prototyper ce genre de pipeline sans dépenser un centime, et sans les questions de transfert hors UE qui se posent avec un fournisseur américain ou chinois (voir positionnement nLPD en section 7).
+> ℹ️ **Mistral propose un plan gratuit substantiel pour tester.** La "Experiment Plan" de leur API (La Plateforme) donne accès à tous leurs modèles, y compris Mistral Large, avec un plafond généreux de l'ordre d'1 milliard de tokens/mois : largement suffisant pour prototyper ce genre de pipeline sans dépenser un centime, et sans les questions de transfert hors UE qui se posent avec un fournisseur américain ou chinois (voir le positionnement nLPD en section 10). Ce plan utilise toutefois les données envoyées pour l'entraînement : à réserver à des données de test.
 
 ### Où chaque modèle est préférable
 
@@ -472,8 +474,6 @@ Ce chantier reste ouvert. Une fois implémenté, cette section sera mise à jour
 ### Autre chantier hors périmètre de ce chapitre
 
 L'intégration Office 365/Purview comme source d'alertes supplémentaire pour UTMStack est couverte dans le [chapitre Intégrations](https://doit4everyone.github.io/utmstack-lab/docs/10-integrations-agents.html) : une fois ces logs actifs, la liste `TERMES_SIGNAL` de ce pipeline devra être enrichie en conséquence (voir la note à ce sujet plus haut dans cette page).
-
----
 
 ---
 
@@ -665,13 +665,13 @@ Déploiement en **timer systemd** plutôt qu'en cron classique, pour deux raison
 
 ### Validation en conditions réelles
 
-Le mécanisme complet a été testé de bout en bout, alerte forcée à l'appui : script → syslog → agent → OpenSearch → règle de corrélation → alerte visible au dashboard, avec sévérité **High** et statut **Open**. Le script et sa procédure de déploiement complète (y compris la construction de la règle de corrélation via l'interface UTMStack, faute de format `.yaml` sur cette plateforme : la corrélation vit en base PostgreSQL, dans un langage d'expression propre à UTMStack) sont détaillés dans l'[annexe technique](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm-deploiement.html#11-supervision-du-pipeline--heartbeat).
+Le mécanisme complet a été testé de bout en bout, alerte forcée à l'appui : script → syslog → agent → OpenSearch → règle de corrélation → alerte visible au dashboard, avec sévérité **High** et statut **Open**. Le script et sa procédure de déploiement complète (y compris la construction de la règle de corrélation via l'interface UTMStack, qui la range en base PostgreSQL ; elle est aussi publiée en YAML dans [`rules/pipeline/`](https://github.com/doit4everyone/utmstack-lab/tree/main/rules/pipeline)) sont détaillés dans l'[annexe technique](https://doit4everyone.github.io/utmstack-lab/docs/09-pipeline-llm-deploiement.html#11-supervision-du-pipeline--heartbeat).
 
 ## 12. Limitations connues, assumées honnêtement
 
 - **Pas de détection de chaîne d'exploitation avant l'ajout de la section 6**, et même avec, la corrélation reste simple (récurrence d'IP sur 30 jours), pas une vraie modélisation comportementale
 - **Dépendance forte à `TERMES_SIGNAL`/`BRUIT`/`CONTROLE`** : une liste de mots-clés maintenue à la main, qui doit être enrichie à chaque nouvelle source de données (Kali red team, O365, Azure) sous peine de laisser passer des signatures inconnues en zone grise
-- **Les événements Microsoft Defender ne sont pas encore corrélés** : un test EICAR confirme que Defender détecte et que l'agent UTMStack remonte bien l'événement dans les logs bruts (`v11-log-*`, canal `Microsoft-Windows-Windows Defender/Operational`), mais aucune règle de corrélation UTMStack native ne promeut cet événement en alerte (`v11-alert-*`). Un chantier de règle de corrélation dédiée reste à faire
+- **Les événements Microsoft Defender ne figuraient pas dans les alertes au moment de l'écriture** : l'agent les remontait bien dans les logs bruts, sans règle pour en faire des alertes. C'est réglé depuis : les règles WD1 à WD5 du [chapitre 11](11-correlations-yaml.md#série-wd--windows-defender) couvrent la détection, la Tamper Protection et les exclusions
 - **ThreatFox reste silencieux sur les cas testés** : l'explication la plus probable, trouvée en décembre 2026, est l'absence de clé. L'API d'abuse.ch exige un en-tête `Auth-Key` que les workflows publiés n'envoient pas, et le nœud masque l'erreur. Correction décrite dans le [guide de déploiement](09-pipeline-llm-deploiement.md#6-comptes-api-threat-intelligence), pas encore vérifiée dans le lab
 - **Aucune détection croisée IP source/cible à travers les règles de corrélation** : le pipeline déterministe repère une IP à la fois source et cible *au sein d'une même signature* (garde-fou NAT), mais pas quand cette même IP apparaît comme source d'une règle et cible d'une autre, dispersée dans le rapport. Un cas réel (`147.185.132.63`, bloqué en entrée par une règle DShield et cible d'un trafic sortant du LAN sur une autre règle) n'a été repéré que par une analyse libre complémentaire, jamais par le tri déterministe. Chantier différé, voir ci-dessous
 

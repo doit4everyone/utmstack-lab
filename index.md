@@ -39,7 +39,7 @@ Ce site documente le déploiement complet d'un lab **UTMStack v11.4.11 Community
 
 Toutes les procédures sont testées et validées en conditions réelles sous VMware Workstation, avec OPNsense comme firewall/IDS.
 
-> ⚠️ **État de la documentation (27 décembre 2026).** Le lab tourne en **v11.4.11** depuis le 22 décembre 2026, avec des mises à jour appliquées à la main ([chapitre 01, section 12](https://doit4everyone.github.io/utmstack-lab/docs/01-installation.html#12-mettre-à-jour-utmstack-à-la-main)). La v11.3.0 a remplacé les champs `log.*` par `event.*` ; le [chapitre 11](https://doit4everyone.github.io/utmstack-lab/docs/11-correlations-yaml.html) et la [bibliothèque de règles](https://github.com/doit4everyone/utmstack-lab/tree/main/rules) sont migrés. Les chapitres 01, 02, 03, 05, 07, 11 et 12 décrivent l'état actuel ; les chapitres 06 (SOC AI), 08 et 10 contiennent encore des constats faits en v11.2, signalés comme tels. L'état v11.2 complet reste dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final).
+> ⚠️ **État de la documentation (27 décembre 2026).** Le lab tourne en **v11.4.11** depuis le 22 décembre 2026, avec des mises à jour appliquées à la main ([chapitre 01, section 12](https://doit4everyone.github.io/utmstack-lab/docs/01-installation.html#12-mettre-à-jour-utmstack-à-la-main)). La v11.3.0 a remplacé les champs `log.*` par `event.*` ; le [chapitre 11](https://doit4everyone.github.io/utmstack-lab/docs/11-correlations-yaml.html) et la [bibliothèque de règles](https://github.com/doit4everyone/utmstack-lab/tree/main/rules) sont migrés. Les chapitres 01 à 05, 07, 11 et 12 décrivent l'état actuel ; les chapitres 06 (SOC AI), 08 et 10 contiennent encore des constats faits en v11.2, signalés comme tels. L'état v11.2 complet reste dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final).
 
 > ℹ️ **UTMStack est un SIEM** : il centralise, corrèle et analyse les événements de sécurité. Un SIEM ne remplace pas un antivirus/EDR (protection des endpoints) ni une solution de conformité et protection des données (type Microsoft Purview). Ces outils sont complémentaires : le SIEM agit au niveau réseau et infrastructure, l'EDR protège les machines de l'intérieur.
 
@@ -206,7 +206,7 @@ Le blocage des scanners peut-il se reproduire sur un pare-feu propriétaire ? Co
 | [Bibliothèque de règles personnalisées (GitHub)](https://github.com/doit4everyone/utmstack-lab/tree/main/rules) | 55 règles YAML pour v11.3.0 et suivantes, avec leur statut de validation, les règles retirées et le réglage des faux positifs documenté |
 | [Scripts (GitHub)](https://github.com/doit4everyone/utmstack-lab/tree/main/scripts) | SOAR, redémarrage nocturne de Suricata, chien de garde, règles NF, Modat et BinaryEdge, redémarrage du backend |
 | [Configurations OPNsense (GitHub)](https://github.com/doit4everyone/utmstack-lab/tree/main/configs/opnsense) | Hook de démarrage `98-soar-ban`, tâches cron |
-| [Workflows Pipeline IA (GitHub)](https://github.com/doit4everyone/utmstack-lab/tree/main/scripts) | JSON n8n (rapport quotidien, à la demande, consultation webhook), scripts heartbeat systemd, Modelfiles Ollama |
+| [Workflows Pipeline IA (GitHub)](https://github.com/doit4everyone/utmstack-lab/tree/main/scripts) | JSON n8n (rapport quotidien, à la demande, consultation webhook), scripts heartbeat systemd (le Modelfile est dans le guide de déploiement du chapitre 09) |
 | [Scripts WEF NTLM (GitHub)](https://github.com/doit4everyone/utmstack-lab/tree/main/scripts) | Deploy-WEF-NTLM-GPO.ps1, Intune, Detect, ntlm-subscription.xml |
 | [Configurations Sysmon (GitHub)](https://github.com/doit4everyone/utmstack-lab/tree/main/configs/sysmon) | sysmon-workstation.xml, sysmon-dc.xml, sysmon-wef-subscription.xml : schéma 4.91 |
 
@@ -214,7 +214,7 @@ Le blocage des scanners peut-il se reproduire sur un pare-feu propriétaire ? Co
 
 ## ☕ Soutenir le projet
 
-Ces guides représentent des dizaines d'heures de tests en environnements réels.
+Ces guides représentent des centaines d'heures de tests en environnements réels.
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/R5R31YHNIB)
 

@@ -89,7 +89,7 @@ Cependant, la configuration Sysmon sur un DC doit être différente de celle d'u
 | Cible | gest-srv, WIN11-AD-TESTS | DC01-MAIN-SITE, DC01-RM |
 | EID 1 ProcessCreate | ✅ exclusions standard | ✅ exclusions AD DS étendues |
 | EID 3 NetworkConnect | ✅ processus suspects | ❌ désactivé (volume AD) |
-| EID 10 ProcessAccess | ✅ accès LSASS | ✅ **critique** (DCSync) |
+| EID 10 ProcessAccess | ✅ accès LSASS | ✅ **critique** (vol d'identifiants du domaine) |
 | EID 11 FileCreate | ✅ startup + temp | ✅ NTDS + SYSVOL uniquement |
 | EID 12/13 RegistryEvent | ✅ Run keys | ✅ Run keys + LSA packages |
 | EID 16 SysmonConfig | ❌ supprimé schéma 4.91 | ❌ supprimé schéma 4.91 |
@@ -109,7 +109,7 @@ Le driver conserve son nom `SysmonDrv` par défaut sur les deux méthodes de dé
 |---|---|---|---|
 | 1 | ProcessCreate | Ligne de commande, hash, parent : cœur de la détection LOLBIN | ✅ |
 | 3 | NetworkConnect | Connexion réseau par processus : détection C2 | ✅ (poste) / ❌ (DC) |
-| 10 | ProcessAccess | Accès LSASS : credential dumping, DCSync | ✅ |
+| 10 | ProcessAccess | Accès LSASS : vol d'identifiants en mémoire | ✅ |
 | 11 | FileCreate | Dépôt dans startup folders, NTDS, SYSVOL | ✅ |
 | 12/13 | RegistryEvent | Modification Run keys, LSA packages | ✅ |
 | 16 | SysmonConfigState | Modification de la config Sysmon | ❌ supprimé dans schéma 4.91 |
@@ -126,9 +126,9 @@ Le driver conserve son nom `SysmonDrv` par défaut sur les deux méthodes de dé
 
 ## 3. GPO d'audit avancé Windows
 
-Avant de déployer Sysmon et d'écrire des règles de corrélation, il faut s'assurer que Windows génère effectivement les événements attendus. Sans la politique d'audit avancé correctement configurée, les Event IDs 4624, 4740, 4769, 4698 ou 7045 n'apparaissent tout simplement pas dans le journal Security, et les règles YAML du chapitre 11 ne déclencheront jamais d'alerte.
+Avant de déployer Sysmon et d'écrire des règles de corrélation, il faut s'assurer que Windows génère effectivement les événements attendus. Sans la politique d'audit avancé correctement configurée, les Event IDs 4624, 4740, 4769 ou 4698 n'apparaissent tout simplement pas dans le journal Security, et les règles YAML du chapitre 11 ne déclencheront jamais d'alerte.
 
-<cite index="18-1">Un point critique souvent négligé : si la politique d'audit avancé est configurée dans une GPO mais que le paramètre "Audit: Force audit policy subcategory settings to override audit policy category settings" n'est pas activé, la politique de base (legacy) peut continuer à prendre le dessus sur les paramètres avancés.</cite> Ce paramètre doit être activé en priorité.
+Un point critique souvent négligé : si la politique d'audit avancé est configurée dans une GPO mais que le paramètre qui donne la priorité aux sous-catégories (décrit plus bas) n'est pas activé, la politique de base peut continuer à l'emporter. Ce paramètre doit être activé en priorité.
 
 ### Point de vigilance : politique de base vs politique avancée
 
@@ -137,7 +137,7 @@ Windows dispose de deux niveaux de configuration d'audit :
 - **Politique de base** : Configuration ordinateur > Paramètres Windows > Paramètres de sécurité > Stratégies locales > Stratégie d'audit, 9 catégories grossières, paramètres conflictuels possibles
 - **Politique avancée** : Configuration ordinateur > Paramètres Windows > Paramètres de sécurité > Configuration avancée de la stratégie d'audit, 53 sous-catégories précises, recommandée par l'ANSSI, CIS et Microsoft
 
-<cite index="19-1">Pour vérifier ce qui est réellement appliqué sur un DC, la commande `auditpol /get /category:*` affiche la politique effective, pas ce que la GPO prétend appliquer. Il est fréquent que la catégorie "Audit logon events" soit configurée en Success et Failure dans la GPO, mais que `auditpol` n'affiche que Success à cause d'une politique locale qui prend le dessus sur un ancien DC.</cite>
+Pour vérifier ce qui est réellement appliqué sur un DC, la commande `auditpol /get /category:*` affiche la politique effective, pas ce que la GPO prétend appliquer. Il est fréquent que la catégorie "Audit logon events" soit configurée en Success et Failure dans la GPO, mais que `auditpol` n'affiche que Success à cause d'une politique locale qui prend le dessus sur un ancien DC.
 
 ### Paramètre préalable obligatoire
 
@@ -165,7 +165,7 @@ Chemin GPO pour chaque sous-catégorie :
 | Catégorie | Sous-catégorie | S | E | Event IDs générés | Règles ch.11 |
 |---|---|:---:|:---:|---|---|
 | **Account Logon** | Credential Validation | ✅ | ✅ | 4776 | Pass-the-Hash |
-| **Account Logon** | Kerberos Authentication Service | ✅ | ✅ | 4768 | Kerberoasting |
+| **Account Logon** | Kerberos Authentication Service | ✅ | ✅ | 4768 | Aucune (AS-REP Roasting) |
 | **Account Logon** | Kerberos Service Ticket Operations | ✅ | ✅ | 4769, 4770 | W7 Kerberoasting RC4 |
 | **Account Management** | Computer Account Management | ✅ | ✅ | 4741, 4742 |  |
 | **Account Management** | Security Group Management | ✅ | ✅ | 4728, 4732, 4756 | W3 Privileged Group |
@@ -181,9 +181,9 @@ Chemin GPO pour chaque sous-catégorie :
 | **Policy Change** | Audit Policy Change | ✅ | ✅ | 4719 | Modification politique d'audit |
 | **Policy Change** | Authentication Policy Change | ✅ |  | 4706, 4713, 4716 | Changement politique Kerberos |
 | **Privilege Use** | Sensitive Privilege Use | ✅ | ✅ | 4673, 4674 |  |
-| **System** | Security System Extension | ✅ | ✅ | 7045 | W5 Service Installed |
+| **System** | Security System Extension | ✅ | ✅ | 4697 | Aucune : W5 utilise le 7045, écrit dans le journal System sans stratégie d'audit |
 | **System** | Security State Change | ✅ | ✅ | 4608, 4621 |  |
-| **Task Scheduler** | Other Object Access Events | ✅ | ✅ | 4698, 4699, 4700, 4701, 4702 | W4 Scheduled Task |
+| **Object Access** | Other Object Access Events | ✅ | ✅ | 4698, 4699, 4700, 4701, 4702 | W4 Scheduled Task |
 
 **S** = Succès, **E** = Échec
 
@@ -204,7 +204,7 @@ Configuration ordinateur
 
 ### Taille des journaux de sécurité
 
-<cite index="22-1">La taille maximale recommandée par Microsoft pour les journaux de sécurité sur les systèmes modernes est de 4 Go, avec un maximum total de 16 Go pour l'ensemble des journaux.</cite> Dans un environnement lab où UTMStack ingère les événements en continu, une taille plus modeste suffit : l'important est que les événements soient collectés avant que le tampon ne soit écrasé.
+La taille maximale recommandée par Microsoft pour les journaux de sécurité sur les systèmes modernes est de 4 Go, avec un maximum total de 16 Go pour l'ensemble des journaux. Dans un environnement lab où UTMStack ingère les événements en continu, une taille plus modeste suffit : l'important est que les événements soient collectés avant que le tampon ne soit écrasé.
 
 ```
 Configuration ordinateur
@@ -255,7 +255,7 @@ Les deux fichiers XML sont commentés section par section. Chaque règle précis
 
 ### Pourquoi le XML ne doit pas rester sur les postes
 
-Un fichier de configuration Sysmon expose exactement ce qui est surveillé et ce qui ne l'est pas. Un attaquant disposant d'un accès en lecture à `C:\Windows\sysmon-config.xml` peut adapter ses techniques d'évasion en temps réel. La méthode registre ANSSI (section 4) élimine ce risque : Sysmon charge la configuration en registre en format binaire au moment de l'application, puis n'a plus besoin du fichier XML.
+Un fichier de configuration Sysmon expose exactement ce qui est surveillé et ce qui ne l'est pas. Un attaquant disposant d'un accès en lecture à `C:\Windows\sysmon-config.xml` peut adapter ses techniques d'évasion en temps réel. La méthode registre ANSSI (section 6) élimine ce risque : Sysmon charge la configuration en registre en format binaire au moment de l'application, puis n'a plus besoin du fichier XML.
 
 ### Téléchargement
 
@@ -288,11 +288,11 @@ Les clés `HKLM\...\Run` et `HKCU\...\Run` sont le mécanisme de persistance le 
 
 ### sysmon-dc.xml : différences critiques
 
-**EID 10 encore plus critique sur DC.** Un accès à LSASS sur un DC peut indiquer une tentative de DCSync : technique qui imite le protocole de réplication AD pour extraire les hash de tous les comptes, y compris krbtgt. Les exclusions sont étendues pour couvrir ADWS, DFSR et les autres composants AD DS qui accèdent légitimement à LSASS.
+**EID 10 encore plus critique sur DC.** La mémoire de LSASS sur un DC donne accès aux identifiants de tout le domaine, compte krbtgt compris. À ne pas confondre avec DCSync, qui imite le protocole de réplication AD et n'accède pas à LSASS sur le DC : il se détecte par l'EID 4662 (voir la section 3). Les exclusions sont étendues pour couvrir ADWS, DFSR et les autres composants AD DS qui accèdent légitimement à LSASS.
 
 **Clés LSA supplémentaires en EID 12/13.** La modification de `LSA\Security Packages`, `LSA\Authentication Packages` ou `LSA\Notification Packages` permet à un attaquant d'installer un SSP (Security Support Provider) malveillant qui capture les credentials de tous les utilisateurs qui se connectent au DC. Ce vecteur, connu sous le nom de "LSA SSP injection", est rarement surveillé.
 
-**WDigest surveille sur DC.** La clé `WDigest\UseLogonCredential = 1` force Windows à conserver les mots de passe en clair en mémoire LSASS. Cette modification sur un DC est un signal d'alerte critique : elle permet à l'attaquant de récupérer les credentials en clair de tous les comptes qui se connectent.
+**WDigest surveillé sur DC.** La clé `WDigest\UseLogonCredential = 1` force Windows à conserver les mots de passe en clair en mémoire LSASS. Cette modification sur un DC est un signal d'alerte critique : elle permet à l'attaquant de récupérer les credentials en clair de tous les comptes qui se connectent.
 
 ---
 
@@ -401,7 +401,7 @@ Windows Registry Editor Version 5.00
 # Le XML a été chargé en registre : il peut maintenant être supprimé
 Remove-Item "C:\Temp\SysmonDeploy\sysmon-workstation.xml" -Force
 
-# Archiver le XML dans le repo privé (jamais sur GitHub public)
+# Garder une copie du XML hors de la machine, à accès restreint
 # Sysmon continue de fonctionner exclusivement depuis le registre
 ```
 
@@ -439,10 +439,10 @@ Appliquer chaque XML sur une machine dédiée (pas une machine de production) :
 
 ```powershell
 # Pour la config workstation : appliquer sur gest-srv ou WIN11-AD-TESTS
-edgeIT.exe -accepteula -i sysmon-workstation.xml
+.\edgeIT.exe -accepteula -i sysmon-workstation.xml
 
 # Pour la config DC : appliquer sur DC01-MAIN-SITE
-edgeIT.exe -accepteula -i sysmon-dc.xml
+.\edgeIT.exe -accepteula -i sysmon-dc.xml
 ```
 
 Après application, le XML peut être archivé hors ligne. Il n'a plus aucun rôle sur la machine.
@@ -618,13 +618,11 @@ Cette clé n'est créée que si l'installation a réussi et que la configuration
 
 ---
 
----
-
 ## 8. Pourquoi le WEF est obligatoire
 
 ### Limite de l'agent UTMStack
 
-L'agent UTMStack v11.2.12 CE ne collecte pas nativement le canal `Microsoft-Windows-Sysmon/Operational`. La liste des canaux collectés est codée en dur dans le binaire de l'agent : elle inclut `Security`, `System`, `Application`, `Windows PowerShell`, `Microsoft-Windows-PowerShell/Operational`, `Microsoft-Windows-Windows Firewall With Advanced Security/Firewall`, `Microsoft-Windows-Windows Defender/Operational`, et `ForwardedEvents`, mais pas Sysmon.
+L'agent UTMStack (constaté en v11.2.12 et en v11.3.0) ne collecte pas nativement le canal `Microsoft-Windows-Sysmon/Operational`. La liste des canaux collectés est codée en dur dans le binaire de l'agent : elle inclut `Security`, `System`, `Application`, `Windows PowerShell`, `Microsoft-Windows-PowerShell/Operational`, `Microsoft-Windows-Windows Firewall With Advanced Security/Firewall`, `Microsoft-Windows-Windows Defender/Operational`, et `ForwardedEvents`, mais pas Sysmon.
 
 Cette limitation a été confirmée par analyse du binaire `utmstack_agent_service_windows_amd64.exe` :
 
@@ -853,7 +851,7 @@ Les events Sysmon forwarded via WEF arrivent dans UTMStack avec leurs métadonn�
 | `event.data.UtcTime` | `2026-08-07 13:39:02.077` | tous |
 | `dataSource` | `DC01-MAIN-SITE` | tous |
 
-> Les champs `event.data.CommandLine`, `event.data.ParentImage` (EID 1), `event.data.TargetImage`, `event.data.GrantedAccess` (EID 10) et `event.data.PipeName` (EID 17/18) doivent être confirmés en live avant d'écrire les règles YAML du chapitre 11.
+> ⚠️ **L'EID 1 n'arrive pas dans UTMStack**, même quand l'abonnement WEF est actif et que les autres ID passent. Pour la ligne de commande des processus, utiliser le 4688 du journal Security : c'est ce que fait la règle S1 du [chapitre 11](11-correlations-yaml.md#série-s--sysmon-via-wef). Les champs `event.data.GrantedAccess` (EID 10) et `event.data.PipeName` (EID 17) ont été confirmés par les règles S2 et S3.
 
 > ℹ️ **UTMStack v11.3.0 :** ces champs s'appelaient `log.*` en v11.2. Ils sont indexés en `flat_object` : `term` fonctionne, `match_phrase` et `wildcard` renvoient 0 sans erreur, et ils ne sont pas agrégeables (voir le [chapitre 11](11-correlations-yaml.html#migration-utmstack-v1130)).
 

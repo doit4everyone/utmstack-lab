@@ -43,7 +43,7 @@ lang: fr
 
 ---
 
-> ⚠️ **Ce chapitre décrit l'état v11.3.0 du lab (novembre 2026).** La version précédente, écrite pour UTMStack v11.2.8 (champs `log.*`, création pas à pas dans l'interface), reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final) du dépôt.
+> ⚠️ **Ce chapitre a été écrit en v11.3.0 (novembre 2026) ; les tableaux de bord sont en service en v11.4.11 depuis décembre.** La version précédente, écrite pour UTMStack v11.2.8 (champs `log.*`, création pas à pas dans l'interface), reste disponible dans la release [`v11.2-final`](https://github.com/doit4everyone/utmstack-lab/releases/tag/v11.2-final) du dépôt.
 
 Ce chapitre documente les tableaux de bord construits dans le lab pour suivre Suricata (chapitre 02), les règles NF de détection des scanners, les bans CrowdSec posés par le SOAR (chapitres 03 et 05) et l'audit NTLM (chapitre 08). Toutes les visualisations décrites ici sont en service et ont été vérifiées sur des données réelles.
 
@@ -336,7 +336,7 @@ Dans le lab, la courbe oscille entre 120 et 150 adresses distinctes par jour, av
 
 ## Rapport des scanners NF
 
-Les règles NF (chapitre 02) reconnaissent les scanners connus par leurs adresses publiées. Le tableau de bord « Suricata NF Scanner report » ne montre que les alertes de ces règles, repérées par le préfixe `NF` du nom de la signature dans `raw`.
+Les règles NF ([chapitre 07](07-custom-rules.md)) reconnaissent les scanners connus par leurs adresses publiées. Le tableau de bord « Suricata NF Scanner report » ne montre que les alertes de ces règles, repérées par le préfixe `NF` du nom de la signature dans `raw`.
 
 | Visualisation | Type | Filtre | Regroupement |
 |---|---|---|---|
@@ -345,7 +345,7 @@ Les règles NF (chapitre 02) reconnaissent les scanners connus par leurs adresse
 | Suricata - Rapport Scanner | table | `alert`, `blocked` et `raw` contient `NF` | `origin.ip.keyword` (15 premières) |
 | Suricata - NF Scanners Map | carte | `blocked` et `raw` contient `NF` | `origin.ip.keyword` |
 
-> ℹ️ Le filtre `CONTAIN` sur `raw` fonctionne dans les visualisations. Dans une requête OpenSearch directe, en revanche, `match_phrase` et `wildcard` sur `raw` renvoient 0 : voir le [chapitre 11](11-correlations-yaml.html#diagnostiquer-dans-opensearch).
+> ℹ️ Le filtre `CONTAIN` sur `raw` fonctionne dans les visualisations. Dans une requête OpenSearch directe, en revanche, `wildcard` sur `raw` et `match_phrase` sur un champ `event.*` renvoient 0 sans erreur ; `match_phrase` sur `raw` fonctionne : voir le [chapitre 11](11-correlations-yaml.html#diagnostiquer-dans-opensearch).
 
 Les règles NF ne couvrent pas tous les scanners. Le [chapitre 12](12-scanners-internet.html) mesure ce qu'elles laissent passer, ajoute des règles locales (Modat, BinaryEdge, Censys, Group-IB) et décrit le tableau de bord « Scanners Internet », qui réunit ces visualisations NF et celles des règles locales.
 
@@ -367,7 +367,6 @@ Ces messages arrivent dans `v11-log-syslog-*`. Le filtre syslog d'UTMStack n'en 
 | CrowdSec - Timeline Bans | courbe | `raw` contient `CROWDSEC_BAN` | `@timestamp` par heure |
 | CrowdSec - Derniers Bans | table | `raw` contient `CROWDSEC_BAN` | `raw.keyword` (50 derniers) |
 | CrowdSec - Top Pays | barres | `raw` contient `CROWDSEC_BAN` | `crowdsec_country.keyword` (ingest pipeline, voir plus bas) |
-
 | CrowdSec - Banned IPs Map | carte | `raw` contient `CROWDSEC_BAN` | `origin.ip.keyword` (ingest pipeline) |
 
 ### Ingest pipeline `crowdsec-country`
@@ -380,7 +379,7 @@ Faute de champs extraits par UTMStack, un ingest pipeline OpenSearch lit le mess
 | `origin.ip` | champ `ip` du message | regroupement de la carte |
 | `origin.geolocation.latitude` / `longitude` | champs `lat` et `lon` du message, sinon processeur `geoip` d'OpenSearch | position des points |
 
-Les champs `lat` et `lon` sont la position de l'adresse calculée par UTMStack. Le SOAR les transmet au script (variables `$(adversary.geolocation.latitude)` et `$(adversary.geolocation.longitude)`, voir le chapitre 05), et `soar_ban.sh` les ajoute au message :
+Les champs `lat` et `lon` sont la position de l'adresse. Jusqu'en v11.3, UTMStack la calculait et le SOAR la transmettait au script. Depuis la v11.4, un contrôle de sécurité refuse certaines de ces valeurs : `soar_ban.sh` cherche donc lui-même la position dans la base GeoLite2-City d'OPNsense ([chapitre 05](05-soar.md)), puis l'ajoute au message :
 
 ```
 <169>Nov 13 13:56:42 ms.lab.local crowdsec[5471]: CROWDSEC_BAN {"event_type":"ban","ip":"198.51.100.208","reason":"utmstack","country":"GB","as":"25369","lat":"51.5081","lon":"-0.1278","type":"ban"}
@@ -476,7 +475,7 @@ Les deux chiffres doivent être proches. Un léger écart vient de la fenêtre g
 
 ---
 
-> ℹ️ *Testé sur UTMStack v11.3.0 CE, OpenSearch intégré, novembre 2026.*
+> ℹ️ *Testé sur UTMStack v11.3.0 CE, OpenSearch intégré, novembre 2026. En service en v11.4.11, décembre 2026.*
 
 ---
 

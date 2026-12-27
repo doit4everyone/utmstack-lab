@@ -130,7 +130,7 @@ Test réalisé sur la même alerte *Known Malicious IP Detected* (`ET SCAN Zmap 
 | Vitesse | Rapide | Rapide |
 | Free tier | Plan Experiment | Limites quotidiennes |
 | Localisation données | 🇪🇺 Europe | 🇺🇸 USA |
-| RGPD / nLPD Suisse | ✅ Conforme | ⚠️ À vérifier |
+| RGPD / nLPD Suisse | ⚠️ Hébergement UE, mais pas avec le plan Experiment (voir ci-dessous) | ⚠️ À vérifier |
 
 **Observation importante :** UTMStack utilise un **template de prompt fixe**, le contenu de l'analyse est identique quel que soit le modèle. La qualité intrinsèque du modèle n'impacte pas visiblement le rendu dans l'interface v11.2.8.
 
@@ -140,9 +140,11 @@ Test réalisé sur la même alerte *Known Malicious IP Detected* (`ET SCAN Zmap 
 
 **Pour un contexte PME suisse ou européen → Mistral AI**
 
-- Données traitées en Europe (conformité RGPD / nLPD)
-- Plan Experiment gratuit suffisant pour un lab
+- Données traitées en Europe
+- Plan Experiment gratuit suffisant pour un lab, avec des données de test
 - Résultat équivalent à Gemini pour un usage SOC
+
+> ⚠️ **Pas de données réelles avec le plan gratuit.** Le plan Experiment utilise par défaut les données envoyées pour entraîner les modèles. Pour des alertes de production, choisir le plan Scale, facturé à l'usage : voir le [chapitre 09](09-pipeline-llm.md#10-variante-cloud--remplacer-qwen-par-un-llm-hébergé).
 
 **Pour un lab sans contrainte de conformité → Gemini 2.5 Flash**
 

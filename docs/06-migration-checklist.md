@@ -101,7 +101,7 @@ grep -A5 "netmap:" /usr/local/etc/suricata/suricata.yaml
 
 ```bash
 # Vérifier les règles custom
-cat /usr/local/etc/suricata/rules/custom.rules
+cat /usr/local/etc/suricata/opnsense.rules/custom.rules
 ```
 
 ---

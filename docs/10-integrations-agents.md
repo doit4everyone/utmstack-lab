@@ -85,7 +85,7 @@ Le lab UTMStack collecte des logs depuis sept sources distinctes, chacune utilis
 L'agent Windows UTMStack s'installe via un script PowerShell généré automatiquement par l'interface UTMStack. La procédure est identique pour toutes les machines Windows du lab.
 
 **Prérequis :**
-- Windows Server 2016 R2 ou supérieur (Windows 11 également supporté)
+- Windows Server 2016 ou supérieur (Windows 11 également supporté)
 - Ports 9000, 9001 et 50051 ouverts vers le SIEM (10.100.1.150)
 - `curl` disponible sur le système
 
@@ -118,7 +118,7 @@ Le script crée le service Windows `UTMStackAgent` qui démarre automatiquement.
 |---|---|---|
 | DC01-MAIN-SITE | 10.100.1.1 | Windows Server 2025 |
 | DC01-RM | 10.100.2.1 | Windows Server 2025 |
-| gest-srv | 10.100.1.16 | Windows Server 2025 |
+| gest-srv | 10.100.1.16 | Windows Server 2022 |
 | MDM-WIN11-01 | 10.100.2.150 | Windows 11 24H2 |
 | WIN11-AD-TESTS | 10.100.1.153 | Windows 11 24H2 |
 
@@ -130,8 +130,9 @@ L'agent UTMStack collecte nativement les canaux Windows suivants sans configurat
 - `System` : événements système et services
 - `Application` : événements applicatifs
 - `Microsoft-Windows-Windows Defender/Operational` : **détections Defender complètes**
-- `Microsoft-Windows-Sysmon/Operational` : si Sysmon est installé
-- `ForwardedEvents` : événements WEF reçus par le collecteur
+- `ForwardedEvents` : événements transmis par WEF
+
+> ⚠️ `Microsoft-Windows-Sysmon/Operational` et `Microsoft-Windows-NTLM/Operational` ne sont **pas** collectés directement. Ils passent par `ForwardedEvents` : voir le [chapitre Sysmon](10-sysmon.md#8-pourquoi-le-wef-est-obligatoire) et le [chapitre 08](08-ntlm-audit.md).
 
 > ℹ️ **Découverte importante** : l'agent UTMStack collecte nativement et complètement les événements Windows Defender. Le déploiement WEF (Windows Event Forwarding) n'est donc **pas nécessaire** pour la supervision Defender : contrairement à ce qu'on pourrait supposer initialement.
 
@@ -152,22 +153,23 @@ L'agent UTMStack collecte nativement les canaux Windows suivants sans configurat
 
 **Richesse des champs selon le vecteur :** les logs générés lors d'un téléchargement web (via SmartScreen) sont significativement plus riches que les détections sur écriture locale : ils incluent l'URL source, le PID du processus navigateur, et le contexte réseau complet dans `event.data.Path`.
 
-#### Règle native active
+#### Détection de malware (Event 1116)
 
-La règle native UTMStack **"Windows Defender - Malware Detected (Event 1116)"** fonctionne correctement : aucune règle custom n'est nécessaire pour cet event.
+La règle WD1 du chapitre 11 couvre cet événement : en v11.3.0, aucune règle native ne s'en charge. Son champ s'appelle `event.data.Threat Name`, avec une espace.
 
 #### Règles custom créées
 
-Quatre règles custom ont été développées pour compléter la couverture native. Elles sont documentées en détail dans le **[Chapitre 11 : Règles de corrélation YAML personnalisées](11-correlations-yaml.md)** (série WD) et disponibles dans le [dépôt GitHub](https://github.com/doit4everyone/utmstack-lab/tree/main/rules/windows-defender).
+Cinq règles personnalisées couvrent Defender. Elles sont documentées en détail dans le **[Chapitre 11 : Règles de corrélation YAML personnalisées](11-correlations-yaml.md)** (série WD) et disponibles dans le [dépôt GitHub](https://github.com/doit4everyone/utmstack-lab/tree/main/rules/windows-defender).
 
-**Philosophie de tuning appliquée :** approche défensive, la règle capture large, les faux positifs connus sont exclus chirurgicalement. Cette approche minimise le risque de rater une vraie menace, au prix d'un tuning itératif en production.
+**Philosophie de réglage :** la règle capture large, et les faux positifs connus sont exclus un par un. WD5 fait exception depuis la v11.3.0 (voir plus bas).
 
 | Règle | Event | Série ch.11 | FP exclus documentés |
 |---|---|---|---|
-| windows-defender-tamper-protection.yml | 5013 | WD2 | Changed Type = Ignoré |
+| windows-defender-malware-detected.yml | 1116 | WD1 |  |
+| windows-defender-tamper-protection.yml | 5013 | WD2 | Changed Type = Ignoré ou Ignored |
 | windows-defender-realtime-disabled.yml | 5001 | WD3 |  |
 | windows-defender-remediation-failed.yml | 1118 | WD4 |  |
-| windows-defender-exclusion-added.yml | 5007 | WD5 | Sous-répertoire Diagnostics (WdConfigHash, UX Configuration, DLP Configs, EcsConfigs) |
+| windows-defender-exclusion-added.yml | 5007 | WD5 | aucun : seules les écritures sous `\Exclusions\` déclenchent la règle |
 
 **Procédure d'import :**
 
@@ -185,7 +187,7 @@ docker service update --force utmstack_event-processor-manager
 
 > ℹ️ **Stabilité** : les règles importées via l'UI (`system_owner = false`) ne sont **pas** réinitialisées au redémarrage des conteneurs UTMStack, contrairement aux règles natives. Le redémarrage ci-dessus n'est nécessaire qu'une seule fois, au moment de l'import.
 
-**Faux positifs documentés sur Event 5007 :**
+**Faux positifs documentés sur Event 5007 (version v11.2 de WD5) :** la première version de WD5 réagissait à toute modification de configuration et excluait les clés ci-dessous une par une. La liste ne cessait de s'allonger : depuis la v11.3.0, la règle ne retient plus que les écritures sous `\Exclusions\`. Le tableau reste utile pour comprendre les événements 5007 courants.
 
 | Clé de registre exclue | Source | Raison |
 |---|---|---|
@@ -193,8 +195,6 @@ docker service update --force utmstack_event-processor-manager
 | `UX Configuration` | Toutes machines | Paramètres d'interface utilisateur Defender, modifiés automatiquement |
 | `DLP Configs` | Machines Intune/MDE | Configuration DLP gérée par Intune, modifiée automatiquement |
 | `EcsConfigs` | Machines Intune/MDE | Déploiement progressif de fonctionnalités MDE via Edge Configuration Service |
-
-> 💡 **Recommandation SOC** : les faux positifs sur Event 5007 sont spécifiques à l'environnement de gestion (Intune, SCCM, GPO). Dans un environnement différent, d'autres clés de registre peuvent nécessiter des exclusions supplémentaires. La liste ci-dessus sert de base de départ, pas de référence exhaustive. L'approche défensive (exclure les FP connus un par un) est préférable à l'approche offensive (liste blanche de patterns dangereux), car elle garantit de ne pas rater une vraie attaque sur une clé non encore documentée.
 
 ---
 
@@ -204,7 +204,7 @@ Le pipeline OPNsense → UTMStack est documenté en détail dans les chapitres 0
 
 **Architecture résumée :** `Suricata eve.json → syslog-ng (OPNsense) → port 7019 → Agent UTMStack (gest-srv) → OpenSearch`
 
-**Index OpenSearch :** `v11-log-suricata-*` pour les alertes Suricata, `v11-log-generic-*` pour les autres logs syslog.
+**Index OpenSearch :** `v11-log-suricata-*` pour les alertes Suricata, `v11-log-syslog-*` pour les autres logs d'OPNsense (CrowdSec, SOAR, système).
 
 **Références :**
 - [Chapitre 02 : Intégration Suricata](https://doit4everyone.github.io/utmstack-lab/docs/02-suricata.html)
@@ -407,7 +407,7 @@ portal.azure.com → **Event Hubs** → **+ Créer** :
 | Niveau tarifaire | Essentiel (Basic) |
 | Unités de débit | 1 |
 
-> ⚠️ **Limitation tier Essentiel** : un seul Consumer Group (`$Default`), suffisant pour un lab avec UTMStack comme unique consommateur.
+> ⚠️ **Limitation tier Essentiel** : un seul Consumer Group (`$Default`), et des journaux mal analysés quand un autre service lit en même temps. Les règles de la série A demandent le niveau **Standard** et un groupe de consommateurs dédié `utmstack` : voir le [chapitre 11](11-correlations-yaml.md#prérequis-infrastructure--event-hub-sku-standard).
 
 **Étape 2 : Créer l'Event Hub**
 
@@ -465,7 +465,7 @@ Endpoint=sb://utmstack-azure.servicebus.windows.net/;SharedAccessKeyName=utmstac
 
 > ⚠️ **Important** : ajouter `;EntityPath=utmstack` à la fin, UTMStack l'exige mais Azure ne le génère pas automatiquement dans la connection string.
 
-- Consumer Group Name : `$Default`
+- Consumer Group Name : `$Default`, ou `utmstack` avec le niveau Standard
 - Storage Container Name : `utmstack`
 - Storage Account Connection string : `DefaultEndpointsProtocol=https;AccountName=utmstackazure;AccountKey=***;EndpointSuffix=core.windows.net`
 
@@ -550,7 +550,7 @@ Model   : utmstack-analyst-test:latest
 Auth    : None
 ```
 
-> ⚠️ **Limitation CPU** : sans GPU, l'inférence LLM dépasse le timeout UTMStack même avec Llama 3.1 8B (~4 minutes en CPU-only). Un GPU est nécessaire pour utiliser Ollama local avec le SOC AI natif.
+> ⚠️ **Limitation CPU** : sans GPU, l'inférence LLM dépasse le timeout UTMStack même avec Llama 3.1 8B (~4 minutes en CPU-only). Un GPU est nécessaire pour utiliser Ollama local avec le SOC AI natif. Mesure faite avant l'installation d'un GPU dans le lab.
 
 ### 8.3 Mécanisme de création d'incidents
 

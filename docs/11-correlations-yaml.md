@@ -100,9 +100,9 @@ Avant de conclure qu'un événement est absent, refaire la requête sur une fen�
 
 Un SIEM custom n'est pas qu'un outil de détection comportementale, c'est aussi un filet de sécurité pendant la fenêtre de vulnérabilité qui sépare la publication d'une CVE critique de son déploiement en production. Dans une PME, cette fenêtre dure souvent plusieurs semaines : le temps de tester le patch, de planifier la maintenance, et de l'appliquer sans interrompre les opérations. Pendant ce temps, la CVE est publique, les exploits sont disponibles, et les attaquants sont actifs.
 
-Les règles de corrélation personnalisées permettent de combler partiellement cette fenêtre. Une CVE qui exploite un mécanisme d'authentification sera souvent détectée par une règle comportementale existante, W6 (Pass-the-Hash), W7 (Kerberoasting), Impossible Travel, même si aucune règle dédiée à la CVE n'a été écrite. C'est la valeur de l'approche comportementale: elle reste pertinente indépendamment des CVE publiées car les techniques ATT&CK sous-jacentes ne changent pas.
+Les règles de corrélation personnalisées permettent de combler partiellement cette fenêtre. Une CVE qui exploite un mécanisme d'authentification sera souvent détectée par une règle comportementale existante, W6 (Pass-the-Hash), W7 (Kerberoasting), Impossible Travel, même si aucune règle dédiée à la CVE n'a été écrite. C'est la valeur de l'approche comportementale : elle reste pertinente indépendamment des CVE publiées car les techniques ATT&CK sous-jacentes ne changent pas.
 
-Pour les CVE qui sortent du cadre comportemental couvert, la réponse peut être une règle ciblée et temporaire active jusqu'au patch, puis désactivée. Ce chapitre illustre cette philosophie à travers les deux axes qui se complètent: détection comportementale pérenne et réponse événementielle aux CVE critiques.
+Pour les CVE qui sortent du cadre comportemental couvert, la réponse peut être une règle ciblée et temporaire active jusqu'au patch, puis désactivée. Ce chapitre illustre cette philosophie à travers les deux axes qui se complètent : détection comportementale pérenne et réponse événementielle aux CVE critiques.
 
 ---
 
@@ -253,13 +253,13 @@ Depuis une machine membre du domaine, créer un compte de test et provoquer son 
 ```powershell
 # Sur DC01-MAIN-SITE (contrôleur de domaine), création du compte de test
 New-ADUser -Name "test-lockout" -SamAccountName "test-lockout" `
-  -UserPrincipalName "test-lockout@lan.local" `
+  -UserPrincipalName "test-lockout@lab.local" `
   -AccountPassword (ConvertTo-SecureString "TestLab2026!" -AsPlainText -Force) `
   -Enabled $true
 
 # Depuis n'importe quelle machine membre, verrouillage par tentatives répétées
 1..10 | ForEach-Object {
-    net use \\DC01-MAIN-SITE\IPC$ /user:lan\test-lockout MauvaisMDP
+    net use \\DC01-MAIN-SITE\IPC$ /user:lab\test-lockout MauvaisMDP
     net use \\DC01-MAIN-SITE\IPC$ /delete 2>$null
 }
 
@@ -305,7 +305,7 @@ deduplicateBy: []
 
 **Test de déclenchement**
 
-Sur un serveur membre (gest-srv, serveur membre du domaine) en PowerShell admin. Attention : sur les systèmes Windows Server 2025 en français, le groupe s'appelle `Administrateurs` et non `Administrators`. Utiliser le nom localisé ou passer par le SID.
+Sur un serveur membre (gest-srv, serveur membre du domaine) en PowerShell admin. Attention : sur un Windows Server en français, le groupe s'appelle `Administrateurs` et non `Administrators`. Utiliser le nom localisé ou passer par le SID.
 
 ```powershell
 New-LocalUser -Name "testlocal-w2" `
@@ -471,7 +471,7 @@ Remove-Item "$env:PUBLIC\test-w5a.exe"
 
 Un pilote en mode noyau a été installé depuis un chemin inhabituel hors de `system32\drivers`. Les drivers noyau légitimes résident dans `system32\drivers`.
 
-**Note :** cette règle n'a pas pu être testée en live (risque BSOD avec un driver non signé). La logique est validée sur les données historiques du lab.
+**Note :** aucun vrai pilote non signé n'a été chargé (risque d'écran bleu). Le test se limite à la création du service, voir le statut ci-dessous.
 
 **Technique MITRE :** T1014 · Rootkit
 
@@ -598,14 +598,14 @@ La règle W7 nécessite un compte de service avec SPN configuré en RC4 uniqueme
 # Créer un compte de service avec SPN et forcer RC4
 New-ADUser -Name "svc-test-w7" -SamAccountName "svc-test-w7" `
   -AccountPassword (ConvertTo-SecureString "TestLab2026!" -AsPlainText -Force) -Enabled $true
-Set-ADUser "svc-test-w7" -Add @{ServicePrincipalName="HTTP/svc-test-w7.lan.local"}
+Set-ADUser "svc-test-w7" -Add @{ServicePrincipalName="HTTP/svc-test-w7.lab.local"}
 # Forcer RC4 uniquement (supprimer le support AES)
 Set-ADUser "svc-test-w7" -Replace @{"msDS-SupportedEncryptionTypes" = 4}
 
 # Depuis WIN11-AD-TESTS, demander un ticket Kerberos RC4
 klist purge
 Add-Type -AssemblyName System.IdentityModel
-[System.IdentityModel.Tokens.KerberosRequestorSecurityToken]::new("HTTP/svc-test-w7.lan.local")
+[System.IdentityModel.Tokens.KerberosRequestorSecurityToken]::new("HTTP/svc-test-w7.lab.local")
 
 # Nettoyage
 Remove-ADUser -Identity "svc-test-w7" -Confirm:$false
@@ -672,7 +672,7 @@ Ces cinq règles couvrent les événements Windows Defender sur les endpoints. E
 
 ### WD1 : Malware Detected (EID 1116)
 
-Windows Defender a détecté un malware sur un endpoint. Aucune règle native UTMStack ne couvre l'EID 1116 : cette règle custom est indispensable pour remonter les détections Defender dans le SIEM. Le champ `event.data.ThreatName` contient le nom complet de la menace (ex : `Trojan:Win32/Meterpreter.gen!A`).
+Windows Defender a détecté un malware sur un endpoint. Aucune règle native UTMStack ne couvre l'EID 1116 : cette règle custom est indispensable pour remonter les détections Defender dans le SIEM. Le champ `event.data.Threat Name` contient le nom complet de la menace (ex : `Trojan:Win32/Meterpreter.gen!A`).
 
 **Technique MITRE :** T1204.002 · User Execution: Malicious File (approximation : aucune technique ATT&CK ne correspond exactement à une détection antivirus)
 
@@ -692,7 +692,7 @@ adversary: origin
 references:
   - https://attack.mitre.org/techniques/T1204/002/
   - https://learn.microsoft.com/en-us/microsoft-365/security/defender-endpoint/troubleshoot-microsoft-defender-antivirus
-description: 'Windows Defender a détecté un malware sur un endpoint (EID 1116). Le champ event.data.ThreatName contient le nom complet de la menace détectée (ex: Trojan:Win32/Meterpreter.gen!A). Aucune règle native UTMStack ne couvre cet event, cette règle custom est nécessaire pour remonter les détections Defender dans le SIEM. Next Steps: 1. Identifier le fichier détecté via event.data.Path. 2. Identifier le nom complet de la menace via event.data.ThreatName. 3. Vérifier si la remédiation automatique a réussi, consulter l''EID 1117 (remédiation réussie) ou EID 1118 (remédiation échouée) sur le même host dans les minutes suivantes. 4. Si remédiation échouée (WD4), isoler le poste immédiatement. 5. Corréler avec les events Sysmon sur le même host pour identifier le vecteur d''infection.'
+description: 'Windows Defender a détecté un malware sur un endpoint (EID 1116). Le champ event.data.Threat Name contient le nom complet de la menace détectée (ex: Trojan:Win32/Meterpreter.gen!A). Aucune règle native UTMStack ne couvre cet event, cette règle custom est nécessaire pour remonter les détections Defender dans le SIEM. Next Steps: 1. Identifier le fichier détecté via event.data.Path. 2. Identifier le nom complet de la menace via event.data.Threat Name. 3. Vérifier si la remédiation automatique a réussi, consulter l''EID 1117 (remédiation réussie) ou EID 1118 (remédiation échouée) sur le même host dans les minutes suivantes. 4. Si remédiation échouée (WD4), isoler le poste immédiatement. 5. Corréler avec les events Sysmon sur le même host pour identifier le vecteur d''infection.'
 where: |-
   equals("event.eventCode", 1116) &&
   exists("event.data.Threat Name")
@@ -1081,7 +1081,7 @@ deduplicateBy: []
 
 **Test de déclenchement**
 
-Depuis WIN11-AD-TESTS, en PowerShell admin :
+Sur un serveur dont les événements Sysmon arrivent dans UTMStack (gest-srv, par exemple, mais pas un poste Windows 11 : voir les limitations ci-dessus), en PowerShell admin :
 
 ```powershell
 # Créer un named pipe avec un nom de pattern Cobalt Strike
@@ -1186,7 +1186,7 @@ deduplicateBy: []
 
 **Test de déclenchement**
 
-Depuis WIN11-AD-TESTS en PowerShell :
+Sur un serveur dont la configuration Sysmon journalise les clés `Run`, en PowerShell :
 
 ```powershell
 # Écrire une valeur dans Run (EID 13)
@@ -1322,9 +1322,9 @@ Les cinq règles suivantes ont été créées lors des sessions initiales et son
 
 ### Entra ID : Brute Force Password Attack
 
-Alerte sur chaque échec de connexion Entra ID avec le code d'erreur `InvalidUserNameOrPassword` (ErrorNumber 50126). Plusieurs alertes successives sur un même compte signalent une attaque par force brute ciblant ce compte.
+Alerte quand un même compte Entra ID échoue 5 fois en 10 minutes avec le code d'erreur `InvalidUserNameOrPassword` (ErrorNumber 50126).
 
-**Distinction avec le password spray :** le brute force cible un compte unique avec de nombreux mots de passe. Le password spray cible de nombreux comptes avec un seul mot de passe courant pour éviter le verrouillage. Les deux règles partagent le même filtre YAML : le discriminant est dans l'investigation : brute force = concentration sur un seul `origin.user`, password spray = dispersion sur plusieurs `origin.user` depuis un même `origin.ip`.
+**Distinction avec le password spray :** le brute force cible un compte unique avec de nombreux mots de passe. Le password spray cible de nombreux comptes avec un seul mot de passe courant pour éviter le verrouillage. Les deux règles partagent le même `where` ; c'est `afterEvents` qui les distingue : 5 échecs du même `origin.user` pour la première, 10 échecs depuis le même `origin.ip` pour la seconde.
 
 **Technique MITRE :** T1110.001 · Brute Force: Password Guessing
 
@@ -1372,7 +1372,7 @@ deduplicateBy: []
 
 **Note sur `oneOf()` :** la syntaxe `oneOf("champ", ["valeur"])` avec un seul élément dans la liste est équivalente à `equals()`. Elle a été retenue ici pour cohérence avec des règles qui pourraient étendre la liste à plusieurs valeurs.
 
-**Test de déclenchement :** depuis WIN11-AD-TESTS, ouvrir une fenêtre de navigation privée et se connecter à `portal.office.com` avec `demo@lan.local` et un mauvais mot de passe plusieurs fois de suite. L'event `UserLoginFailed` avec `event.LogonError = InvalidUserNameOrPassword` est généré dans les logs O365 (latence ~5-10 minutes).
+**Test de déclenchement :** depuis WIN11-AD-TESTS, ouvrir une fenêtre de navigation privée et se connecter à `portal.office.com` avec `demo@lab.local` et un mauvais mot de passe plusieurs fois de suite. L'event `UserLoginFailed` avec `event.LogonError = InvalidUserNameOrPassword` est généré dans les logs O365 (latence ~5-10 minutes).
 
 ---
 
@@ -1380,7 +1380,7 @@ deduplicateBy: []
 
 Détecte une attaque par password spray : un même mot de passe testé sur de nombreux comptes depuis la même IP source pour éviter le verrouillage de compte. Contrairement au brute force, le password spray passe souvent sous le seuil de verrouillage par compte.
 
-**Note :** le filtre YAML est identique à la règle brute force. La distinction est dans l'investigation : chercher dans l'alerte si plusieurs `origin.user` distincts ont échoué depuis le même `origin.ip` dans une courte fenêtre temporelle.
+**Note :** la règle compte les échecs par adresse, pas les comptes distincts. À l'investigation, vérifier que plusieurs `origin.user` ont échoué depuis le même `origin.ip` : si un seul compte est visé, il s'agit de force brute.
 
 **Technique MITRE :** T1110.003 · Brute Force: Password Spraying
 
@@ -1426,7 +1426,7 @@ deduplicateBy: []
 ```
 {% endraw %}
 
-**Test de déclenchement :** depuis une même machine, tenter de se connecter successivement avec plusieurs comptes distincts (`demo@lan.local`, `test-m7@lan.local`) avec un mauvais mot de passe commun. L'investigation post-alerte confirme le pattern spray via la concentration d'`origin.ip` identique sur des `origin.user` multiples.
+**Test de déclenchement :** depuis une même machine, tenter de se connecter successivement avec plusieurs comptes distincts (`demo@lab.local`, `test-m7@lab.local`) avec un mauvais mot de passe commun, jusqu'à dépasser 10 échecs en 30 minutes. L'investigation post-alerte confirme le pattern spray via la concentration d'`origin.ip` identique sur des `origin.user` multiples.
 
 ---
 
@@ -1589,7 +1589,7 @@ deduplicateBy: []
 
 **Note :** contrairement à M11 (`Purview - DLP Rule Match Detected`) qui filtre sur `Workload Exchange`, cette règle ne filtre pas sur le workload : elle couvre Exchange, SharePoint et Teams simultanément. Le `regexMatch` avec `(?i)` est le discriminant principal.
 
-**Test de déclenchement :** envoyer depuis `demo@lan.local` vers une adresse externe un email contenant des données couvertes par la politique DLP active (dans ce lab : numéros AVS). Exchange génère l'event `DLPRuleMatch` (ou `DlpRuleMatch` selon la version) avec `event.PolicyDetails` contenant la politique déclenchée.
+**Test de déclenchement :** envoyer depuis `demo@lab.local` vers une adresse externe un email contenant des données couvertes par la politique DLP active (dans ce lab : numéros AVS). Exchange génère l'event `DLPRuleMatch` (ou `DlpRuleMatch` selon la version) avec `event.PolicyDetails` contenant la politique déclenchée.
 
 ---
 
@@ -1651,11 +1651,11 @@ La boucle tourne toutes les 5 minutes (cycle de réévaluation du moteur UTMStac
 
 **Les acteurs visibles dans les alertes :**
 
-- `notifications-utmstack@lan.local` : adresse d'expéditeur des notifications UTMStack
+- `notifications-utmstack@lab.local` : adresse d'expéditeur des notifications UTMStack
 - `MipLabelsAgent` : service Exchange Online qui applique les labels automatiquement
 - Des ID numériques (ex: `1153801140139386071`) : l'identifiant interne du service Exchange MipLabels
 
-**La solution :** configurer les notifications d'alerte UTMStack vers une adresse interne au tenant (`demo@lan.local` plutôt qu'une adresse externe). Les emails internes ne sont pas soumis aux politiques DLP "externe" et la boucle disparaît immédiatement. Le changement se fait dans UTMStack → Settings → Notifications → Email destination.
+**La solution :** configurer les notifications d'alerte UTMStack vers une adresse interne au tenant (`demo@lab.local` plutôt qu'une adresse externe). Les emails internes ne sont pas soumis aux politiques DLP "externe" et la boucle disparaît immédiatement. Le changement se fait dans UTMStack → Settings → Notifications → Email destination.
 
 **Ce que ça révèle sur la configuration DLP :** une politique DLP bien configurée exclut les emails de rapport d'incident de son propre scope. La boucle est un symptôme d'une politique qui s'applique à tous les emails sortants sans exception, y compris ses propres rapports. C'est un anti-pattern de configuration courant dans les environnements Purview nouvellement déployés.
 
@@ -1762,7 +1762,7 @@ deduplicateBy: []
 
 Un compte utilisateur a été créé directement dans Entra ID, hors du processus de synchronisation Entra Connect. La règle exclut les créations via `ConnectSyncProvisioning` car elles représentent le flux normal de synchronisation AD→Entra.
 
-**Contexte de l'exclusion :** dans ce tenant, tous les comptes passent par Entra Connect (gest-srv (serveur membre du domaine) héberge le connecteur). L'unique event `Add user.` présent en base avant le test était la création de `ch11-test@lan.local` par `ConnectSyncProvisioning_GEST-SRV_...` : un ServicePrincipal Entra Connect. Sans l'exclusion, chaque nouvel utilisateur créé dans l'AD on-premise génèrerait une alerte lors de sa synchronisation vers Entra ID.
+**Contexte de l'exclusion :** dans ce tenant, tous les comptes passent par Entra Connect (gest-srv (serveur membre du domaine) héberge le connecteur). L'unique event `Add user.` présent en base avant le test était la création de `ch11-test@lab.local` par `ConnectSyncProvisioning_GEST-SRV_...` : un ServicePrincipal Entra Connect. Sans l'exclusion, chaque nouvel utilisateur créé dans l'AD on-premise génèrerait une alerte lors de sa synchronisation vers Entra ID.
 
 **Technique MITRE :** T1136.003 · Create Account: Cloud Account
 
@@ -1792,7 +1792,7 @@ groupBy: []
 deduplicateBy: []
 ```
 
-**Test de déclenchement :** dans le portail Entra ID → Utilisateurs → Nouvel utilisateur → Créer un utilisateur → saisir un UPN cloud (`test-m7@lan.local`). Ce compte est créé directement dans Entra ID sans passer par l'AD on-premise : `origin.user` sera l'administrateur humain, pas `ConnectSyncProvisioning`. Supprimer le compte après validation.
+**Test de déclenchement :** dans le portail Entra ID → Utilisateurs → Nouvel utilisateur → Créer un utilisateur → saisir un UPN cloud (`test-m7@lab.local`). Ce compte est créé directement dans Entra ID sans passer par l'AD on-premise : `origin.user` sera l'administrateur humain, pas `ConnectSyncProvisioning`. Supprimer le compte après validation.
 
 ---
 
@@ -1832,7 +1832,7 @@ groupBy: []
 deduplicateBy: []
 ```
 
-**Test de déclenchement :** envoyer depuis `demo@lan.local` vers une adresse externe un email contenant un document avec des données sensibles couvertes par la politique d'auto-labeling (dans ce lab : un document Word contenant un numéro AVS). Exchange Online applique automatiquement le label `4 : RH-Confidentiel` et génère l'event. L'alerte contient `event.PolicyName`, `event.ExecutionRuleName`, `event.LabelName` et `event.ExchangeMetaData`.
+**Test de déclenchement :** envoyer depuis `demo@lab.local` vers une adresse externe un email contenant un document avec des données sensibles couvertes par la politique d'auto-labeling (dans ce lab : un document Word contenant un numéro AVS). Exchange Online applique automatiquement le label `4 : RH-Confidentiel` et génère l'event. L'alerte contient `event.PolicyName`, `event.ExecutionRuleName`, `event.LabelName` et `event.ExchangeMetaData`.
 
 **Voir section "La boucle DLP" ci-dessus** pour comprendre pourquoi les exclusions `!contains("origin.user", "notifications-")` et `!contains("origin.user", "MipLabelsAgent")` sont indispensables.
 
@@ -1882,7 +1882,7 @@ Les règles A couvrent les événements Azure Activity Log collectés via l'Even
 
 ### Prérequis infrastructure : Event Hub SKU Standard
 
-**Event Hub SKU Standard requis** : le SKU Essentiel (anciennement Basic) limite à un seul Consumer Group (`$Default`). Lorsque UTMStack et Azure Monitor lisent simultanément depuis `$Default`, les messages sont consommés en compétition : certains events arrivent dans OpenSearch uniquement avec le champ `raw` brut, sans aucun champ `log.*` extrait. Le moteur de corrélation UTMStack ne peut pas évaluer `raw` : les règles A ne déclenchent pas sur ces events mal parsés.
+**Event Hub SKU Standard requis** : le SKU Essentiel (anciennement Basic) limite à un seul Consumer Group (`$Default`). Lorsque UTMStack et Azure Monitor lisent simultanément depuis `$Default`, les messages sont consommés en compétition : certains events arrivent dans OpenSearch uniquement avec le champ `raw` brut, sans aucun champ `log.*` extrait. Les règles A testent des champs extraits : elles ne se déclenchent pas sur ces events mal analysés.
 
 Ce comportement a été observé en pratique : les events du 11 août étaient correctement mappés (`log.operationName` présent dans `_source`), ceux du 12 août arrivaient uniquement avec `raw`. L'accès concurrent au Consumer Group `$Default` par plusieurs services Azure au moment d'une activité intense sur le portail était la cause.
 
@@ -2184,7 +2184,7 @@ deduplicateBy: []
 
 > ℹ️ **v11.3.0 :** renommée (anciennement « Modified or Deleted »). La suppression d'un paramètre de diagnostic est couverte par une règle native ; A8 ne garde que la création et la modification.
 
-Un paramètre de diagnostic Azure a été créé, modifié ou supprimé. Les paramètres de diagnostic contrôlent l'envoi des logs vers Log Analytics, Event Hub ou Storage Account. Leur suppression peut aveugler le SIEM en interrompant la collecte des logs Azure Activity.
+Un paramètre de diagnostic Azure a été créé ou modifié. Les paramètres de diagnostic contrôlent l'envoi des logs vers Log Analytics, Event Hub ou Storage Account. Leur suppression peut aveugler le SIEM en interrompant la collecte des logs Azure Activity.
 
 **Observation importante :** le rôle minimum requis est **Log Analytics Contributor**, pas Owner. Un attaquant avec des droits apparemment limités peut compromettre la visibilité SOC complète.
 
@@ -2214,7 +2214,7 @@ groupBy: []
 deduplicateBy: []
 ```
 
-**Test de déclenchement :** Azure → ressource existante → Paramètres de diagnostic → Ajouter → `allLogs` → Diffuser vers Event Hub `utmstack-azure` → Enregistrer, puis supprimer. Deux alertes déclenchent.
+**Test de déclenchement :** Azure → ressource existante → Paramètres de diagnostic → Ajouter → `allLogs` → Diffuser vers Event Hub `utmstack-azure` → Enregistrer. La suppression doit déclencher la règle native, pas A8.
 
 ---
 
@@ -2222,7 +2222,7 @@ deduplicateBy: []
 
 > ℹ️ **v11.3.0 :** renommée (anciennement « Created or Deleted »). La création d'un Key Vault est couverte par une règle native ; A9 ne garde que la suppression.
 
-Un coffre de clés Azure (Key Vault) a été créé ou supprimé. Les Key Vaults contiennent les secrets les plus sensibles d'une infrastructure cloud : chaînes de connexion, clés API, certificats. La suppression d'un Key Vault efface l'ensemble de ces secrets en une seule opération.
+Un coffre de clés Azure (Key Vault) a été supprimé. Les Key Vaults contiennent les secrets les plus sensibles d'une infrastructure cloud : chaînes de connexion, clés API, certificats. La suppression d'un Key Vault efface l'ensemble de ces secrets en une seule opération.
 
 **Limitation documentée :** les accès aux secrets individuels transitent par les logs de diagnostic Key Vault (`AuditEvent`) et non par l'Activity Log : le connecteur UTMStack v11 ne parse pas ces logs de diagnostic. Cette règle couvre uniquement les opérations sur le coffre lui-même. En cas de suppression, vérifier immédiatement l'état soft-delete via le portail Azure.
 
@@ -2252,7 +2252,7 @@ groupBy: []
 deduplicateBy: []
 ```
 
-**Test de déclenchement :** Azure → Key Vaults → Créer dans `tests-events-utmstack` → Créer. Puis supprimer le coffre. Deux alertes déclenchent : création (`resultType = Accept`) et suppression (`resultType = Success`). La création via le portail déclenche également A6 (ARM Deployment implicite).
+**Test de déclenchement :** Azure → Key Vaults → Créer dans `tests-events-utmstack` → Créer. Puis supprimer le coffre : c'est la suppression (`resultType = Success`) qui déclenche A9. La création via le portail déclenche A6 (ARM Deployment implicite).
 
 ---
 
@@ -2331,6 +2331,10 @@ deduplicateBy: []
 
 ---
 
+## Série M (suite)
+
+Les règles suivantes complètent la [série M](#série-m--microsoft-365-et-entra-id) ; elles ont été écrites après la série Azure.
+
 ### M8 : Unified Audit Log Ingestion Disabled
 
 La commande PowerShell Exchange Online `Set-AdminAuditLogConfig` a été exécutée sur le tenant. Cette commande permet de désactiver l'ingestion du journal d'audit unifié, aveuglant immédiatement le SIEM. Toute exécution mérite une investigation, quelle que soit la valeur : un administrateur légitime n'exécute cette commande que très rarement.
@@ -2368,7 +2372,7 @@ groupBy: []
 deduplicateBy: []
 ```
 
-**Test de déclenchement :** se connecter à Exchange Online PowerShell (`Connect-ExchangeOnline -UserPrincipalName admin@lan.local`) puis exécuter :
+**Test de déclenchement :** se connecter à Exchange Online PowerShell (`Connect-ExchangeOnline -UserPrincipalName admin@lab.local`) puis exécuter :
 
 ```powershell
 Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $false
@@ -2418,7 +2422,7 @@ groupBy: []
 deduplicateBy: []
 ```
 
-**Test de déclenchement :** envoyer depuis `demo@lan.local` vers une adresse externe un email contenant des numéros AVS couverts par `DLP-Protection-nLPD-demo`. L'alerte contient `event.PolicyName`, `event.RuleName` et `event.ExchangeMetaData`.
+**Test de déclenchement :** envoyer depuis `demo@lab.local` vers une adresse externe un email contenant des numéros AVS couverts par `DLP-Protection-nLPD-demo`. L'alerte contient `event.PolicyName`, `event.RuleName` et `event.ExchangeMetaData`.
 
 ---
 
@@ -2635,7 +2639,7 @@ Content-Type: application/json
 }
 
 # Étape 3, Retirer le credential après validation
-DELETE https://graph.microsoft.com/v1.0/servicePrincipals/{id}/removePassword
+POST https://graph.microsoft.com/v1.0/servicePrincipals/{id}/removePassword
 Content-Type: application/json
 {
   "keyId": "{keyId retourné à l'étape 2}"
@@ -3155,7 +3159,7 @@ Le tableau suivant récapitule les techniques ATT&CK déclarées dans le champ `
 
 Ce chapitre illustre une approche de détection en trois axes :
 
-**Détection comportementale pérenne** : les règles W1 à A6 documentées ici couvrent des techniques ATT&CK qui restent pertinentes indépendamment des CVE publiées. Une attaque par Kerberoasting (W7), par Pass-the-Hash (W6), par consentement OAuth malveillant (M2) ou par listing de clés Azure (A1) utilise les mêmes mécanismes depuis des années. Ces règles constituent le socle de détection permanent, indépendamment du calendrier des patchs.
+**Détection comportementale pérenne** : les règles documentées ici couvrent des techniques ATT&CK qui restent pertinentes indépendamment des CVE publiées. Une attaque par Kerberoasting (W7), par Pass-the-Hash (W6), par consentement OAuth malveillant (M2) ou par listing de clés Azure (A1) utilise les mêmes mécanismes depuis des années. Ces règles constituent le socle de détection permanent, indépendamment du calendrier des patchs.
 
 **Réponse événementielle aux CVE critiques** : certaines vulnérabilités nécessitent une réponse immédiate dans la fenêtre entre publication et déploiement du patch. CVE-2026-41089 (Netlogon RCE, CVSS 9.8, publiée en mai 2026) affectait les DCs du lab sous Windows Server 2025 : la réponse adaptée est le patch des contrôleurs de domaine, distribué par Windows Update. CVE-2026-62869 (Entra ID Spoofing, août 2026) concerne un service cloud Microsoft : Impossible Travel et Mailbox Activity peuvent signaler des connexions anormales consécutives, sans détecter la vulnérabilité elle-même. CVE-2026-69836 (Entra ID RCE, CVSS 10.0, corrigée côté Microsoft, initialement signalée comme exploitée puis corrigée par Microsoft en « non exploitée ») illustre un cas différent : la vulnérabilité est dans l'infrastructure Microsoft elle-même, indétectable côté client. La réponse adaptée est un audit rétrospectif des journaux Entra ID (role assignments, credentials ajoutés sur des service principals, modifications de Conditional Access) et des règles comportementales couvrant les actions post-exploitation : M-new-1 et M-new-2 ont été ajoutées à cette fin, puis retirées en v11.3.0 au profit des règles natives qui couvrent les mêmes actions. La bonne pratique est d'évaluer si une règle existante couvre déjà le comportement exploité par la CVE avant d'en créer une nouvelle.
 

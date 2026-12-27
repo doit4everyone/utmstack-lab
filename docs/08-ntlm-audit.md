@@ -125,7 +125,7 @@ Chaque type d'événement NTLM est dédoublé en deux IDs selon le niveau de sé
 | Serveur (entrant) | 4022 | 4023 | 4023 = NTLMv1 ou downgrade détecté |
 | DC (domaine) | 4024 | 4025 | 4025 = NTLMv1 ou downgrade détecté |
 
-Cibler `EventID >= 4021` permet de filtrer rapidement les cas critiques dans le SIEM.
+Pour ne garder que les cas critiques dans le SIEM, filtrer sur les ID impairs : 4021, 4023, 4025, et 4033 sur Server 2025. Un filtre `EventID >= 4021` ne convient pas : il laisse passer 4022 et 4024, qui sont de simples informations.
 
 #### Application des stratégies
 
@@ -332,7 +332,7 @@ Construit et testé dans UTMStack sur `v11-log-wineventlog-*`, avec le filtre `e
 
 | Observation | Event ID | NtlmUsageId | Niveau |
 |---|---|---|---|
-| `DC01-MAIN-SITE$` s'authentifie en NTLM via RPC vers DC01-RM (réplication AD) | 4021 | 10 | Normal : voir cas d'étude ci-dessus |
+| `DC01-MAIN-SITE$` s'authentifie en NTLM via RPC vers DC01-RM (réplication AD) | 4021 | 10 | Normal : voir le cas d'étude ci-dessous |
 | PC admin (MDM-WIN11-01) → SYSVOL via IP → NTLM v2 | 4022 |  | Normal : accès par IP |
 | Test simulé `fakeuser` → échec d'authentification | 4022 |  | Test : à surveiller si récurrent en prod |
 
@@ -352,7 +352,7 @@ Le `NtlmUsageReason` indique pourquoi NTLM a été utilisé plutôt que Kerberos
 | 7 | Nom cible contient une adresse IP | Remplacer IP par FQDN |
 | 8 | Nom cible dupliqué dans Active Directory | `setspn -X` pour identifier le doublon |
 | 9 | Aucune ligne de vue avec un DC | Problème réseau / firewall vers le DC |
-| 10 | NTLM appelé via interface loopback ou réplication AD par IP | Voir cas d'étude réplication AD ci-dessus, et Phase 3 |
+| 10 | NTLM appelé via interface loopback ou réplication AD par IP | Voir le cas d'étude sur la réplication AD ci-dessous, et la Phase 3 |
 | 11 | NTLM appelé avec session null | Authentification anonyme : auditer le service |
 
 ---
@@ -413,7 +413,7 @@ Pour vérifier si ce fallback NTLM est une **dépendance bloquante** (la réplic
 | Test | Configuration | Résultat |
 |---|---|---|
 | NTLM sortant refusé (les deux DC) | `Sécurité réseau : Restreindre NTLM : Trafic NTLM sortant vers des serveurs distants` → Refuser tout, GPO appliquée sur les deux DC, reboot | Réplication intacte (`dcdiag /test:Replications` : succès) |
-| NTLM entrant refusé (DC01-RM) | `Sécurité réseau : Restreindre NTLM : Auditer le trafic NTLM entrant` → Refuser tout, reboot | Réplication intacte, SYSVOL/NETLOGON disponibles |
+| NTLM entrant refusé (DC01-RM) | `Sécurité réseau : Restreindre NTLM : Trafic NTLM entrant` → Refuser tous les comptes, reboot | Réplication intacte, SYSVOL/NETLOGON disponibles |
 | Événements NTLM post-reboot |  | **Aucun** généré, même après création forcée d'un utilisateur et déclenchement manuel du KCC (`repadmin /kcc`) |
 
 **Conclusion du test :** dans cette topologie (DNS fonctionnel des deux côtés, deux sites AD, deux DC), le blocage complet de NTLM, sortant et entrant, **n'a pas cassé la réplication**. Après un redémarrage à froid des deux DC avec les deux politiques de refus actives, aucun nouvel événement NTLM/Operational n'a été généré, ce qui suggère que la réplication a négocié son canal RPC entièrement via Kerberos dès l'établissement de la connexion.
@@ -530,7 +530,7 @@ NAS-MAIN
 >
 > *« If you want only the target server RPC/10.100.2.1 to accept NTLM authentication requests from this computer, set the security policy Network Security: Restrict NTLM: Outgoing NTLM traffic to remote servers to Deny all, and then set the security policy Network Security: Restrict NTLM: Add remote server exceptions and list the target server RPC/10.100.2.1 as an exception to use NTLM authentication. »*
 >
-> Pour le cas de réplication AD documenté plus haut, la cible exacte à ajouter en exception serait `RPC/10.100.2.1` (ou le nom NetBIOS du DC distant selon le format accepté). Voir le test de validation ci-dessous : dans cette topologie, l'exception s'est révélée **non nécessaire** après reboot des DC, le canal RPC ayant été renégocié sans dépendance NTLM.
+> Pour le cas de réplication AD documenté plus haut, la cible exacte à ajouter en exception serait `RPC/10.100.2.1` (ou le nom NetBIOS du DC distant selon le format accepté). Voir le test de validation ci-dessus : dans cette topologie, l'exception s'est révélée **non nécessaire** après reboot des DC, le canal RPC ayant été renégocié sans dépendance NTLM.
 
 ---
 
@@ -589,7 +589,7 @@ Get-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Rpc" `
   Select-Object EnableAuthEpResolution, RestrictRemoteClients
 ```
 
-Toute valeur non nulle ou non existante indique que les politiques sont actives.
+Une valeur présente et non nulle indique que la politique correspondante est active. Une valeur absente signifie qu'elle n'est pas configurée.
 
 **Étape 2 : Désactiver les deux politiques**
 
@@ -619,7 +619,7 @@ Après reboot, surveiller pendant 24-48h dans le dashboard NTLM. Les événement
 Une fois les politiques RPC désactivées et le reboot effectué, suivre la procédure Phase 3 sans casser le loopback :
 
 1. Outgoing NTLM → Audit puis Deny (avec liste d'exceptions)
-2. Incoming NTLM → Audit puis Deny  
+2. Incoming NTLM → Audit puis Deny
 3. NTLM in domain → Audit puis Deny
 
 #### Argumentaire face à un auditeur
@@ -682,6 +682,8 @@ Le dashboard NTLM construit en Phase 1 devient l'outil de mesure du projet de mi
 | Blocage NTLM déclenché | eventCode=4002 (server blocked) | Info |
 | Échec auth multiple NTLM | eventCode=4625 + même target.user > 5 en 5 min | Medium |
 | Auth NTLM directe sur DC | eventCode=4024/4025 (4032/4033 sur Server 2025) hors compte machine | Medium |
+
+> ⚠️ L'abonnement WEF publié ne transmet pas l'ID 4002. Avant la Phase 3, l'ajouter au filtre de `ntlm-subscription.xml`, puis recréer l'abonnement comme indiqué dans « Vérification dans UTMStack ».
 
 ### KPI de migration
 
