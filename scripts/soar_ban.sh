@@ -13,6 +13,13 @@ ALERT_ID=$8
 
 echo "$(date) START: IP=$IP COUNTRY=$COUNTRY ASN=$ASN TS=$EVENT_TIMESTAMP ORIGIN=$ORIGIN LAT=$LAT LON=$LON" >> "$LOG"
 
+# Un argument qui n'est pas une adresse IP est refusé avant tout traitement
+if ! echo "$IP" | grep -Eq '^([0-9]{1,3}[.]){3}[0-9]{1,3}$|^[0-9A-Fa-f]*:[0-9A-Fa-f:.]+$'; then
+    echo "$(date) ERROR: '$IP' is not an IP address, ignored" >> "$LOG"
+    echo "ERROR: not an IP address"
+    exit 1
+fi
+
 [ -z "$COUNTRY" ] || [ "$COUNTRY" = "null" ] && COUNTRY="Unknown"
 [ -z "$ASN" ] || [ "$ASN" = "null" ] && ASN="AS0"
 # Coordonnées UTMStack de l'adresse (carte CrowdSec) : vides si absentes ou non numériques
@@ -172,13 +179,18 @@ fi
 # -------------------------------------------------------
 # 3. Bannissement CrowdSec
 # -------------------------------------------------------
+# Le ban n'est noté (mémoire des récidives, journal, UTMStack) que si CrowdSec l'accepte
 if ! /usr/local/bin/cscli decisions list --ip "$IP" 2>/dev/null | grep -q "ban"; then
-    /usr/local/bin/cscli decisions add --ip "$IP" --duration "$DURATION" --reason utmstack
-    echo "$(date +%s) $IP" >> "$RECENT_BANS"
-    logger -p local5.alert -t crowdsec \
-      "CROWDSEC_BAN {\"event_type\":\"ban\",\"ip\":\"$IP\",\"reason\":\"utmstack\",\"country\":\"$COUNTRY\",\"as\":\"$ASN\",\"lat\":\"$LAT\",\"lon\":\"$LON\",\"type\":\"ban\"}"
-    echo "$(date) $ACTION: $IP ($COUNTRY / $ASN) durée $DURATION" >> "$LOG"
-    echo "OK: $ACTION $IP ($COUNTRY / $ASN) $DURATION"
+    if /usr/local/bin/cscli decisions add --ip "$IP" --duration "$DURATION" --reason utmstack; then
+        echo "$(date +%s) $IP" >> "$RECENT_BANS"
+        logger -p local5.alert -t crowdsec \
+          "CROWDSEC_BAN {\"event_type\":\"ban\",\"ip\":\"$IP\",\"reason\":\"utmstack\",\"country\":\"$COUNTRY\",\"as\":\"$ASN\",\"lat\":\"$LAT\",\"lon\":\"$LON\",\"type\":\"ban\"}"
+        echo "$(date) $ACTION: $IP ($COUNTRY / $ASN) durée $DURATION" >> "$LOG"
+        echo "OK: $ACTION $IP ($COUNTRY / $ASN) $DURATION"
+    else
+        echo "$(date) ERROR: CrowdSec refused the ban of $IP" >> "$LOG"
+        echo "ERROR: CrowdSec refused the ban of $IP"
+    fi
 else
     echo "$(date) SKIP: $IP already in CrowdSec" >> "$LOG"
     echo "OK: $IP (exists)"

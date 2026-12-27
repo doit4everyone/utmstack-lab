@@ -423,13 +423,7 @@ OPNsense régénère `suricata.yaml` lors des mises à jour et des changements d
 cp /usr/local/etc/suricata/suricata.yaml /conf/suricata.yaml
 ```
 
-Le hook `98-soar-ban` le restaure au démarrage si la directive manque :
-
-```sh
-# Restaurer suricata.yaml si threshold-file absent
-grep -q "threshold-file" /usr/local/etc/suricata/suricata.yaml || \
-  cp /conf/suricata.yaml /usr/local/etc/suricata/suricata.yaml
-```
+Au démarrage, si la directive manque, le hook `98-soar-ban` l'ajoute au fichier en place, ce qui conserve les réglages faits dans l'interface. La copie de `/conf/` ne sert qu'en dernier recours.
 
 > ⚠️ Après tout changement de réglages Suricata dans l'interface, vérifier que `threshold-file` est toujours présent, puis refaire `cp /usr/local/etc/suricata/suricata.yaml /conf/suricata.yaml`. Sinon, le hook restaurerait une ancienne configuration.
 

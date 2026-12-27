@@ -135,6 +135,7 @@ Deux valeurs sont à adapter avant l'installation :
 
 | Étape | Contrôle | Résultat dans `/var/log/soar_ban.log` |
 |---|---|---|
+| Entrée | L'argument n'est pas une adresse IP | `ERROR: … is not an IP address` |
 | 0 | L'adresse est privée (RFC 1918), locale ou de lien local | `SKIP: … is internal` |
 | 0a | L'origine est l'adresse NAT du pare-feu : c'est la réponse à un flux entrant | `SKIP: origin … is the firewall NAT address` |
 | 0b | L'origine est un poste interne : connexion **sortante**, pas de ban, message `SOAR_OUTBOUND` pour enquête | `OUTBOUND: … not banned` |
@@ -142,7 +143,7 @@ Deux valeurs sont à adapter avant l'installation :
 | 1 | L'événement a plus de 2 heures (inactif depuis la v11.4, voir plus bas) | `REPLAY` |
 | 2 | L'adresse a déjà été bannie dans les 7 derniers jours | ban de 7 jours, `BAN RECIDIVE` |
 | 2a | Position de l'adresse absente : recherche dans GeoLite2-City | `GEO: …` |
-| 3 | Un ban est déjà actif dans CrowdSec | `SKIP: … already in CrowdSec`, sinon `BAN` |
+| 3 | Un ban est déjà actif dans CrowdSec | `SKIP: … already in CrowdSec`, sinon `BAN`, ou `ERROR` si CrowdSec refuse |
 
 L'étape 4, la fermeture de l'alerte par l'API, est prête mais inutilisée : UTMStack n'expose pas l'identifiant de l'alerte aux flows.
 
