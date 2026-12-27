@@ -190,7 +190,7 @@ Puis redémarrer les event-processors (voir « Procédure d'import »). Toujours
 
 | Clone | Règle native désactivée | Exclusion ajoutée |
 |---|---|---|
-| [suricata-medium-lab.yml](suricata/suricata-medium-lab.yml) | Medium level Suricata alert (876) | Trafic entrant vers le WAN déjà bloqué par Suricata, trafic Microsoft Delivery Optimization, réponses 403 du reverse proxy (sid 2101201), requêtes du pipeline SOC vers Ollama (port 11434), signatures bannies par le flow SOAR 5002 (sauf `ET EXPLOIT`, qui reste visible) ; `adversary: origin` au lieu de `target` ; une alerte par couple d'adresses |
+| [suricata-medium-lab.yml](suricata/suricata-medium-lab.yml) | Medium level Suricata alert (876) | Trafic entrant vers le WAN déjà bloqué par Suricata, trafic Microsoft Delivery Optimization, réponses 403 du reverse proxy (sid 2101201), échanges du pipeline SOC avec Ollama (port 11434), signatures bannies par le flow SOAR 5002 (sauf `ET EXPLOIT`, qui reste visible) ; `adversary: origin` au lieu de `target` ; une alerte par couple d'adresses |
 | [suricata-high-lab.yml](suricata/suricata-high-lab.yml) | High level Suricata alert (875) | Trafic entrant vers le WAN déjà bloqué par Suricata |
 | [suricata-portscan-lab.yml](suricata/suricata-portscan-lab.yml) | Port Scan Detection (525) | Trafic entrant vers le WAN déjà bloqué par Suricata |
 | [suricata-tunneling-lab.yml](suricata/suricata-tunneling-lab.yml) | Tunneling Detection (530) | Tout le trafic à destination du WAN : un tunnel concerne un hôte interne qui sort, pas une sonde entrante |

@@ -2832,7 +2832,8 @@ La règle native se déclenche sur toute alerte Suricata de sévérité moyenne.
 - le trafic entrant vers le WAN d'OPNsense (`192.168.1.203` dans le lab, à remplacer) **et** déjà bloqué (`event.alert.action = blocked`). Le trafic sortant bloqué reste détecté : un hôte du LAN qui tente de joindre une destination malveillante est un signal ;
 - le trafic Microsoft Delivery Optimization, identifié par son agent HTTP ;
 - les réponses 403 du reverse proxy (sid 2101201) ;
-- les requêtes du pipeline SOC vers Ollama (port 11434) : leurs prompts contiennent des noms de signatures d'attaque ;
+- les échanges du pipeline SOC avec Ollama (port 11434) : leurs prompts contiennent des noms de signatures d'attaque. Suricata voit la même requête deux fois, avec l'adresse de docker-services côté LAN et l'adresse NAT côté WAN : les deux sont exclues, ainsi que la réponse ;
+- la signature 2610372 (`TGI HUNT wmic process call create`) quand n8n renvoie un rapport au poste d'administration : le nom de la signature contient le texte qu'elle recherche ;
 - les signatures traitées par la règle « Suricata - Inbound Attack Allowed on WAN (lab) », dont les adresses sont bannies automatiquement par le flow SOAR 5002 (chapitre 05). Les deux listes de signatures doivent rester identiques. Exception : `ET EXPLOIT`, présent seulement dans la règle du flow 5002. Une tentative d'exploitation reste ainsi visible, même quand son auteur est banni.
 
 **Autre correction :** la règle native déclarait `adversary: target`, ce qui présentait le WAN comme la source et l'attaquant comme la cible. Le clone utilise `adversary: origin`.
@@ -2863,6 +2864,9 @@ where: |-
   !contains("event.http.http_user_agent", "Microsoft-Delivery-Optimization") &&
   !equals("event.alert.signature_id", 2101201) &&
   !(equals("origin.ip", "192.168.1.203") && equals("target.port", 11434)) &&
+  !(equals("origin.ip", "10.100.1.10") && equals("target.ip", "192.168.1.198") && equals("target.port", 11434)) &&
+  !(equals("origin.ip", "192.168.1.198") && equals("origin.port", 11434) && equals("target.ip", "10.100.1.10")) &&
+  !(equals("event.alert.signature_id", 2610372) && equals("origin.ip", "10.100.1.10") && equals("origin.port", 5678) && equals("target.ip", "10.100.1.153")) &&
   !(equals("target.ip", "192.168.1.203") &&
   equals("event.alert.action", "allowed") &&
   (equals("event.alert.signature_id", 5024801) ||

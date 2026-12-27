@@ -18,6 +18,9 @@ where: |-
   !contains("event.http.http_user_agent", "Microsoft-Delivery-Optimization") &&
   !equals("event.alert.signature_id", 2101201) &&
   !(equals("origin.ip", "192.168.1.203") && equals("target.port", 11434)) &&
+  !(equals("origin.ip", "10.100.1.10") && equals("target.ip", "192.168.1.198") && equals("target.port", 11434)) &&
+  !(equals("origin.ip", "192.168.1.198") && equals("origin.port", 11434) && equals("target.ip", "10.100.1.10")) &&
+  !(equals("event.alert.signature_id", 2610372) && equals("origin.ip", "10.100.1.10") && equals("origin.port", 5678) && equals("target.ip", "10.100.1.153")) &&
   !(equals("target.ip", "192.168.1.203") &&
   equals("event.alert.action", "allowed") &&
   (equals("event.alert.signature_id", 5024801) ||
