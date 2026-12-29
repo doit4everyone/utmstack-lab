@@ -16,6 +16,7 @@ rules/
 ├── azure/               → Azure Activity Log et Event Grid (non revalidées)
 ├── suricata/            → clones de règles natives Suricata et déclencheur du flow SOAR 5002
 ├── soar/                → déclencheur du flow SOAR 5001, connexions sortantes, chien de garde
+├── opnsense/            → journal du pare-feu OPNsense (Q-Feeds)
 ├── pipeline/            → supervision du pipeline SOC (heartbeat)
 └── retirees/            → règles retirées en v11.3.0, conservées pour référence
 ```
@@ -145,6 +146,12 @@ Légende : ✅ validée en v11.3.0 par un test réel ; 🔵 validée en passif (
 | [suricata-network-anomaly.yml](soar/suricata-network-anomaly.yml) | ✅ | Déclencheur du flow SOAR 5001. Ne pas la renommer : le flow la reconnaît à son nom |
 | [soar-outbound-malicious-ip.yml](soar/soar-outbound-malicious-ip.yml) | ✅ | Poste interne qui contacte une adresse signalée : alerte à examiner, sans bannissement |
 | [soc-watchdog.yml](soar/soc-watchdog.yml) | ✅ | Suricata, CrowdSec ou son module de blocage arrêté sur OPNsense ([chapitre 07](https://doit4everyone.github.io/utmstack-lab/docs/07-custom-rules.html)) |
+
+### OPNsense (journal du pare-feu)
+
+| Fichier | Statut | Notes |
+|---|---|---|
+| [qfeeds-lan-malicious-ip-lab.yml](opnsense/qfeeds-lan-malicious-ip-lab.yml) | ✅ | Poste du LAN bloqué vers une adresse signalée par Q-Feeds ([chapitre 14](https://doit4everyone.github.io/utmstack-lab/docs/14-qfeeds.html)). **Remplacer `UUID-DE-VOTRE-REGLE` avant l'import**, sinon la règle ne se déclenche jamais |
 
 > ⚠️ Les règles des flows 5001 et 5002 n'excluent plus que la plage privée 172.16.0.0/12. Les versions antérieures au 25 décembre 2026 ignoraient toutes les adresses en `172.`, y compris publiques.
 

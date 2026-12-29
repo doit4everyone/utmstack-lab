@@ -45,9 +45,10 @@ A documented SOC lab built on **UTMStack v11.4.11 Community Edition**, with OPNs
 | [09](09-pipeline-llm.md) | SOC pipeline with a local LLM (Ollama and n8n) |
 | [10](10-integrations-agents.md) | Agents and log sources |
 | [10](10-sysmon.md) | Sysmon deployment |
-| [11](11-correlations-yaml.md) | YAML correlation rules (55 rules, 39 MITRE ATT&CK techniques) |
+| [11](11-correlations-yaml.md) | YAML correlation rules (56 rules, 39 MITRE ATT&CK techniques) |
 | [12](12-scanners-internet.md) | Internet scanners: coverage and local rules |
 | [13](13-pme-petit-budget.md) | What a small business on a tight budget can learn from this lab |
+| [14](14-qfeeds.md) | Q-Feeds: detecting an internal host that contacts a known malicious IP |
 
 ## Lab environment
 

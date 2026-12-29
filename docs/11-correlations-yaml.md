@@ -39,6 +39,7 @@ lang: fr
 - [Série M : Microsoft 365 et Entra ID](#série-m--microsoft-365-et-entra-id) : Brute Force · Password Spray · Impossible Travel · Mailbox Activity · DLP · MDE · Token Protection · M5 · M6 · M7 · M10 · M2 · M8 · M11 · M12 · M13 · M14 · M-new-1 · M-new-2
 - [Série A : Azure Activity Log](#série-a--azure-activity-log) : A1 · A2 · A3 · A4a · A4b · A5 · A6 · A7 · A8 · A9 · A10 · A11
 - [Règles du SOAR](#règles-du-soar) : anomalie Suricata, attaque entrante, connexion sortante, SOC Watchdog
+- [Règle OPNsense : Q-Feeds](#règle-opnsense--q-feeds)
 - [Clones de règles natives](#clones-de-règles-natives) : Suricata Medium (876), High (875), Port Scan (525), Tunneling (530) · PowerShell suspect (1424)
 - [Matrice de couverture MITRE ATT&CK](#matrice-de-couverture-mitre-attck)
 - [Note finale](#note-finale--détection-comportementale-cve-et-complémentarité-des-outils)
@@ -2810,6 +2811,41 @@ deduplicateBy: []
 
 ---
 
+## Règle OPNsense : Q-Feeds
+
+Alerte quand un poste du LAN est bloqué vers une adresse signalée comme malveillante par Q-Feeds. La règle de pare-feu, le relevé de l'identifiant et le test sont décrits au [chapitre 14](14-qfeeds.md).
+
+> ⚠️ Remplacer `UUID-DE-VOTRE-REGLE` par l'identifiant de votre règle de pare-feu avant l'import. Sinon, la règle ne se déclenche jamais.
+
+✅ **Statut :** validée le 29 décembre 2026 en v11.4.11, regroupement compris, avec une ligne de journal simulée.
+
+```yaml
+name: Q-Feeds - LAN Host Blocked to Known Malicious IP (lab)
+dataTypes:
+  - syslog
+impact:
+  confidentiality: 3
+  integrity: 3
+  availability: 2
+category: Command and Control
+technique: T1071 - Application Layer Protocol
+adversary: origin
+references:
+  - https://attack.mitre.org/techniques/T1071/
+  - https://docs.opnsense.org/manual/qfeeds.html
+  - https://doit4everyone.github.io/utmstack-lab/docs/14-qfeeds.html
+description: 'Un poste du LAN a tenté de joindre une adresse IP classée malveillante par Q-Feeds. La connexion a été bloquée par la règle LAN d''OPNsense qui utilise l''alias __qfeeds_malware_ip. Le poste est peut-être compromis : le blocage arrête la communication, pas le programme qui l''a lancée. Next Steps: 1. Lire les adresses dans le message brut : la première est le poste du LAN, la seconde est l''adresse malveillante. Consulter aussi les alertes regroupées sous celle-ci : elles peuvent concerner d''autres postes. 2. Vérifier la réputation de l''adresse distante (AbuseIPDB, VirusTotal) et son propriétaire (RDAP). 3. Sur le poste, retrouver le processus à l''origine de la connexion (Sysmon EID 3 et 22, cache DNS, Get-NetTCPConnection). 4. Si le poste est compromis, l''isoler du réseau. 5. En cas de faux positif, le signaler sur le portail Q-Feeds. Note technique : la condition cherche l''identifiant (UUID) de la règle de pare-feu, repris par OPNsense dans chaque ligne filterlog. Il est propre à chaque installation : remplacer UUID-DE-VOTRE-REGLE avant l''import, et de nouveau si la règle de pare-feu est recréée. Pour le retrouver : pfctl -sr -vv | grep qfeeds_malware_ip.'
+where: |-
+  contains("raw", "UUID-DE-VOTRE-REGLE") &&
+  contains("raw", ",block,in,")
+afterEvents: []
+groupBy:
+  - adversary.host
+deduplicateBy: []
+```
+
+---
+
 ## Clones de règles natives
 
 La v11.3.0 apporte beaucoup de règles natives, et certaines produisent des faux positifs dans un environnement donné. Comme le backend réécrit les règles natives à chaque démarrage, l'exclusion ne peut pas être ajoutée directement en base : elle disparaîtrait au prochain redémarrage (voir [la méthode du clone](#corriger-une-règle-native--la-méthode-du-clone)). Chaque clone reprend la condition native mot pour mot, ajoute l'exclusion, et la règle native est désactivée par son nom :
@@ -3123,7 +3159,7 @@ Le tableau suivant récapitule les techniques ATT&CK déclarées dans le champ `
 | Network Service Discovery | T1046 | Clones 876 et 525, anomalie Suricata |
 | Scheduled Task | T1053.005 | W4 |
 | Command and Scripting Interpreter: PowerShell | T1059.001 | Clone 1424 |
-| Application Layer Protocol | T1071 | SOAR, connexion sortante |
+| Application Layer Protocol | T1071 | SOAR, connexion sortante, Q-Feeds |
 | Software Deployment Tools | T1072 | A6 |
 | Valid Accounts | T1078 | Impossible Travel |
 | Valid Accounts Cloud Accounts | T1078.004 | A7, M14 |

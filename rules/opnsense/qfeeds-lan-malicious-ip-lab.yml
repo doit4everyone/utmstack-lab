@@ -1,0 +1,22 @@
+name: Q-Feeds - LAN Host Blocked to Known Malicious IP (lab)
+dataTypes:
+  - syslog
+impact:
+  confidentiality: 3
+  integrity: 3
+  availability: 2
+category: Command and Control
+technique: T1071 - Application Layer Protocol
+adversary: origin
+references:
+  - https://attack.mitre.org/techniques/T1071/
+  - https://docs.opnsense.org/manual/qfeeds.html
+  - https://doit4everyone.github.io/utmstack-lab/docs/14-qfeeds.html
+description: 'Un poste du LAN a tenté de joindre une adresse IP classée malveillante par Q-Feeds. La connexion a été bloquée par la règle LAN d''OPNsense qui utilise l''alias __qfeeds_malware_ip. Le poste est peut-être compromis : le blocage arrête la communication, pas le programme qui l''a lancée. Next Steps: 1. Lire les adresses dans le message brut : la première est le poste du LAN, la seconde est l''adresse malveillante. Consulter aussi les alertes regroupées sous celle-ci : elles peuvent concerner d''autres postes. 2. Vérifier la réputation de l''adresse distante (AbuseIPDB, VirusTotal) et son propriétaire (RDAP). 3. Sur le poste, retrouver le processus à l''origine de la connexion (Sysmon EID 3 et 22, cache DNS, Get-NetTCPConnection). 4. Si le poste est compromis, l''isoler du réseau. 5. En cas de faux positif, le signaler sur le portail Q-Feeds. Note technique : la condition cherche l''identifiant (UUID) de la règle de pare-feu, repris par OPNsense dans chaque ligne filterlog. Il est propre à chaque installation : remplacer UUID-DE-VOTRE-REGLE avant l''import, et de nouveau si la règle de pare-feu est recréée. Pour le retrouver : pfctl -sr -vv | grep qfeeds_malware_ip.'
+where: |-
+  contains("raw", "UUID-DE-VOTRE-REGLE") &&
+  contains("raw", ",block,in,")
+afterEvents: []
+groupBy:
+  - adversary.host
+deduplicateBy: []
