@@ -550,7 +550,7 @@ La requête ne lit volontairement que ces deux paramètres : la même section co
 
 ## Angles morts corrigés en décembre 2026
 
-L'analyse d'une attaque, le 25 décembre, a montré deux trous dans les règles qui déclenchent les flows. Un troisième a été trouvé le 29 décembre. Des requêtes d'exploitation d'IIS (CVE-2026-142748 et CVE-2026-105519) venues de `172.105.78.5`, une adresse d'hébergeur public, avaient produit cinq alertes et **aucun bannissement**. L'attaque est restée sans effet : le reverse proxy a répondu 404 aux 108 requêtes, et le seul serveur IIS publié était éteint.
+L'analyse d'une attaque, le 25 décembre, a montré deux trous dans les règles qui déclenchent les flows. Des requêtes d'exploitation d'IIS (CVE-2026-142748 et CVE-2026-105519) venues de `172.105.78.5`, une adresse d'hébergeur public, avaient produit cinq alertes et **aucun bannissement**. L'attaque est restée sans effet : le reverse proxy a répondu 404 aux 108 requêtes, et le seul serveur IIS publié était éteint. Un troisième trou, du même type, a été trouvé le 29 décembre.
 
 | Trou | Cause | Correction |
 |---|---|---|
