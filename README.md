@@ -31,7 +31,7 @@
 | [06 : SOC AI](docs/06-soc-ai.md) | Analyse automatique des alertes : architecture backend, limites du prompt natif |
 | [07 : Règles Suricata avancées](docs/07-custom-rules.md) | suricata-update, NF Rules networkforensic.dk, IPS drop mode, CINS, règle custom DVR/IoT, redémarrage nocturne unique et chien de garde |
 | [08 : Audit NTLM et migration Kerberos](docs/08-ntlm-audit.md) | WEF, GPO, Intune, dashboard SIEM, roadmap Phase 1→3, Server 2025 |
-| [09 : Pipeline SOC augmenté par IA locale](docs/09-pipeline-llm.md) | Ollama + n8n, tri déterministe, threat intelligence, comparatif LLM |
+| [09 : Pipeline SOC augmenté par IA locale](docs/09-pipeline-llm.md) | Ollama + n8n, tri déterministe, threat intelligence, comparatif LLM, [guide de déploiement](docs/09-pipeline-llm-deploiement.md) |
 | [10 : Intégrations agents et sources de logs](docs/10-integrations-agents.md) | Agents Windows/Linux, M365, Azure Event Hub, SOC AI natif |
 | [10b : Sysmon, déploiement et configuration](docs/10-sysmon.md) | Sysmon v15.21, méthode registre ANSSI, WEF self-subscription → UTMStack |
 | [11 : Règles de corrélation YAML](docs/11-correlations-yaml.md) | Migration v11.3.0, 56 règles personnalisées (séries W, WD, S, L, M, A, règles du SOAR et clones de règles natives), 39 techniques MITRE ATT&CK |

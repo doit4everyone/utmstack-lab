@@ -774,4 +774,4 @@ Si `NF-Scanners.rules` est absent → `update-nf-rules.sh` est relancé automati
 
 ---
 
-[← SOAR & Automatisation](05-soar.md) | [→ SOC AI](06-soc-ai.md) | [Annexe : Réduction du bruit, corrélation UTMStack →](correlation-rules-tuning.md)
+[← SOC AI](06-soc-ai.md) | [Retour à l'index](../) | [Audit NTLM et migration Kerberos →](08-ntlm-audit.md) | [Annexe : réduction du bruit](correlation-rules-tuning.md)

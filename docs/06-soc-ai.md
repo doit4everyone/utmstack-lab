@@ -167,4 +167,4 @@ Test réalisé sur la même alerte *Known Malicious IP Detected* (`ET SCAN Zmap 
 
 ---
 
-[← Dashboards UTMStack](04-dashboards.md) | [→ SOAR & Automatisation](05-soar.md)
+[← SOAR et automatisation](05-soar.md) | [Retour à l'index](../) | [Règles Suricata avancées →](07-custom-rules.md)

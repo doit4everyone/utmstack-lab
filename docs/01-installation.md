@@ -590,4 +590,4 @@ systemctl start UTMStackComponentsUpdater
 
 ---
 
-> [← Retour à l'index](../) | [→ Intégration Suricata](02-suricata.md)
+[← À qui s'adresse ce lab](00-public.md) | [Retour à l'index](../) | [Intégration Suricata →](02-suricata.md)

@@ -748,4 +748,4 @@ Les scripts sont disponibles dans le repository du projet :
 
 ---
 
-[← Custom Rules](07-custom-rules.md) | [Retour à l'index →](../)
+[← Règles Suricata avancées](07-custom-rules.md) | [Retour à l'index](../) | [Pipeline SOC augmenté par IA locale →](09-pipeline-llm.md)

@@ -806,4 +806,4 @@ tail -f /var/log/utmstack-fix-rules.log
 
 ---
 
-| [← Règles Suricata avancées](07-custom-rules.md) | [→ SOC AI](06-soc-ai.md) |
+[← Règles Suricata avancées](07-custom-rules.md) | [Retour à l'index](../)

@@ -69,4 +69,4 @@ La documentation officielle d'UTMStack est succincte, et les changements de comp
 
 ---
 
-[Retour à l'index →](../)
+[Retour à l'index](../) | [Installation et architecture →](01-installation.md)

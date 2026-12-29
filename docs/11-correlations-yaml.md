@@ -3215,4 +3215,4 @@ Ce chapitre illustre une approche de détection en trois axes :
 
 ---
 
-[← Sysmon](10-sysmon.md) | [→ Scanners Internet](12-scanners-internet.md)
+[← Sysmon](10-sysmon.md) | [Retour à l'index](../) | [Scanners Internet →](12-scanners-internet.md)

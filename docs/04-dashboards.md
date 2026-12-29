@@ -479,4 +479,4 @@ Les deux chiffres doivent être proches. Un léger écart vient de la fenêtre g
 
 ---
 
-[← Intégration CrowdSec](03-crowdsec.md) | [→ SOAR et réponse aux incidents](05-soar.md)
+[← Intégration CrowdSec](03-crowdsec.md) | [Retour à l'index](../) | [SOAR et automatisation →](05-soar.md)

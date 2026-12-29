@@ -591,4 +591,4 @@ La cause et la correction sont décrites au [chapitre 07](07-custom-rules.md#par
 
 ---
 
-[← Dashboards UTMStack](04-dashboards.md) | [→ SOC AI](06-soc-ai.md)
+[← Dashboards](04-dashboards.md) | [Retour à l'index](../) | [SOC AI →](06-soc-ai.md)

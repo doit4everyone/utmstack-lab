@@ -385,4 +385,4 @@ Dans UTMStack → **Log Explorer** → filtre `dataType: suricata` : l'événeme
 
 ---
 
-[← Installation & Architecture](01-installation.md) | [→ Intégration CrowdSec](03-crowdsec.md)
+[← Installation et architecture](01-installation.md) | [Retour à l'index](../) | [Intégration CrowdSec →](03-crowdsec.md)

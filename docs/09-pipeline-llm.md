@@ -783,4 +783,4 @@ Modifier un workflow dans n8n depuis le poste d'administration déclenche la sig
 
 ---
 
-> [← Retour à l'index](../) | [→ Guide de déploiement du pipeline](09-pipeline-llm-deploiement.md)
+[← Audit NTLM et migration Kerberos](08-ntlm-audit.md) | [Retour à l'index](../) | [Guide de déploiement du pipeline →](09-pipeline-llm-deploiement.md)

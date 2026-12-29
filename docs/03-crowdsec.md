@@ -241,4 +241,4 @@ tcp4 ... 10.100.1.254.XXXXX  10.100.1.16.7019  ESTABLISHED  ← Suricata
 
 ---
 
-[← Intégration Suricata](02-suricata.md) | [→ Dashboards](04-dashboards.md)
+[← Intégration Suricata](02-suricata.md) | [Retour à l'index](../) | [Dashboards →](04-dashboards.md)

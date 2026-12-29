@@ -682,4 +682,4 @@ Dans un rapport contenant cette IP, vérifier que le texte généré :
 
 ---
 
-> [← Retour à l'index](../) | [← Pipeline SOC augmenté par IA locale](09-pipeline-llm.md)
+[← Pipeline SOC augmenté par IA locale](09-pipeline-llm.md) | [Retour à l'index](../) | [Intégrations agents et sources de logs →](10-integrations-agents.md)

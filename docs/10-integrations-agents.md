@@ -652,7 +652,7 @@ Le SOC AI natif est un complément rapide pour les équipes sans ressources pour
 
 ---
 
-> [← Retour à l'index](../) | [→ Chapitre 11 : Règles de corrélation YAML personnalisées](11-correlations-yaml.md)
+[← Guide de déploiement du pipeline](09-pipeline-llm-deploiement.md) | [Retour à l'index](../) | [Sysmon →](10-sysmon.md)
 
 *Procédures testées et validées sur UTMStack v11.2.12 CE : Infrastructure lab PME Suisse*
 
