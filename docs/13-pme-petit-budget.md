@@ -177,4 +177,4 @@ Dans les deux cas, la règle reste la même : réduire l'exposition protège, le
 
 ---
 
-[← Scanners Internet](12-scanners-internet.md) | [Retour à l'index](../) | [Q-Feeds →](14-qfeeds.md)
+[← Scanners Internet](12-scanners-internet.md) | [Retour à l'index →](../)

@@ -239,4 +239,4 @@ Ce test valide la corrélation, pas le blocage : celui-ci est vérifié à l'ét
 
 ---
 
-[← Et pour une PME à petit budget ?](13-pme-petit-budget.md) | [Retour à l'index →](../)
+[← Retour à l'index](../)
