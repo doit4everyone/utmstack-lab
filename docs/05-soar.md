@@ -550,14 +550,19 @@ La requête ne lit volontairement que ces deux paramètres : la même section co
 
 ## Angles morts corrigés en décembre 2026
 
-L'analyse d'une attaque, le 25 décembre, a montré deux trous dans les règles qui déclenchent les flows. Des requêtes d'exploitation d'IIS (CVE-2026-142748 et CVE-2026-105519) venues de `172.105.78.5`, une adresse d'hébergeur public, avaient produit cinq alertes et **aucun bannissement**. L'attaque est restée sans effet : le reverse proxy a répondu 404 aux 108 requêtes, et le seul serveur IIS publié était éteint.
+L'analyse d'une attaque, le 25 décembre, a montré deux trous dans les règles qui déclenchent les flows. Un troisième a été trouvé le 29 décembre. Des requêtes d'exploitation d'IIS (CVE-2026-142748 et CVE-2026-105519) venues de `172.105.78.5`, une adresse d'hébergeur public, avaient produit cinq alertes et **aucun bannissement**. L'attaque est restée sans effet : le reverse proxy a répondu 404 aux 108 requêtes, et le seul serveur IIS publié était éteint.
 
 | Trou | Cause | Correction |
 |---|---|---|
 | Adresses publiques en `172.` ignorées par les flows 5001 et 5002 | Les règles écartaient tout ce qui commence par `172.`, alors que seule la plage 172.16.0.0/12 est privée | Seule la plage 172.16.0.0/12 est écartée, par une expression régulière |
 | Tentatives d'exploitation explicites non bannies | Les signatures `ET EXPLOIT` ne figuraient pas dans la règle du flow 5002 | Ajoutées, mais seulement dans le sens `to_server`, pour ne pas bannir un serveur contacté par une machine du lab |
+| Failles d'applications web non bannies (29 décembre) | La signature `ET WEB_SPECIFIC_APPS` de CVE-2024-4577 (PHP sous Windows) ne figurait pas non plus dans la règle | Signatures `ET WEB_SPECIFIC_APPS` ajoutées quand elles citent une CVE, dans le sens `to_server` |
 
-Validé dans les heures suivantes : `139.162.182.135`, une adresse du même hébergeur qui tentait la même faille, a été bannie automatiquement le soir même (19:13), puis `172.105.78.27`, une adresse voisine de la première, dans la nuit (00:26). Les alertes portaient les signatures `ET EXPLOIT` de CVE-2026-142748 : les deux corrections fonctionnent.
+Validé dans les heures suivantes : `139.162.182.135`, une adresse du même hébergeur qui tentait la même faille, a été bannie automatiquement le soir même (19:13), puis `172.105.78.27`, une adresse voisine de la première, dans la nuit (00:26). Les alertes portaient les signatures `ET EXPLOIT` de CVE-2026-142748 : les deux premières corrections fonctionnent.
+
+Le troisième trou est apparu le 29 décembre : un scanner a envoyé 48 requêtes en quelques minutes, dont CVE-2024-4577 et des chemins propres à d'autres produits. Toutes ont été refusées (codes 400 et 404), mais l'adresse a dû être bannie à la main. Un premier ban automatique sur ces signatures reste à observer.
+
+**La leçon :** une liste de signatures à bannir est toujours incomplète. Quand une alerte High arrive, vérifier aussi que son auteur a été banni.
 
 ---
 

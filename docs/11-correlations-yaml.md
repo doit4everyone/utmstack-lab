@@ -2703,9 +2703,9 @@ deduplicateBy:
 
 ### Suricata : Inbound Attack Allowed on WAN
 
-Déclencheur du flow 5002. La règle ne retient que des signatures sans ambiguïté, vers le WAN, quand Suricata a laissé passer le flux. Les signatures `ET EXPLOIT` ont été ajoutées le 25 décembre 2026, seulement dans le sens `to_server` : une réponse venue d'un serveur contacté par le lab ne doit pas entraîner de ban.
+Déclencheur du flow 5002. La règle ne retient que des signatures sans ambiguïté, vers le WAN, quand Suricata a laissé passer le flux. Les signatures `ET EXPLOIT` ont été ajoutées le 25 décembre 2026, seulement dans le sens `to_server` : une réponse venue d'un serveur contacté par le lab ne doit pas entraîner de ban. Les signatures `ET WEB_SPECIFIC_APPS` qui citent une CVE ont suivi le 29 décembre, avec la même restriction.
 
-✅ **Statut :** validée le 12 novembre 2026 sur un scanner réel, puis dans la nuit du 25 au 26 décembre sur une adresse en `172.105.`. Un premier ban sur une signature `ET EXPLOIT` reste à observer.
+✅ **Statut :** validée le 12 novembre 2026 sur un scanner réel, puis dans la nuit du 25 au 26 décembre sur une adresse en `172.105.`. Signatures `ET EXPLOIT` validées le 25 décembre sur une tentative réelle ([chapitre 05](05-soar.md#angles-morts-corrigés-en-décembre-2026)). Un premier ban sur une signature `ET WEB_SPECIFIC_APPS` reste à observer.
 
 ```yaml
 name: Suricata - Inbound Attack Allowed on WAN (lab)
@@ -2741,7 +2741,7 @@ where: |-
   equals("event.alert.signature_id", 2610850) ||
   regexMatch("event.alert.signature", "^ETN AGGRESSIVE IPs Group [0-9]+$") ||
   regexMatch("event.alert.signature", "^ET SCAN ") ||
-  (regexMatch("event.alert.signature", "^ET EXPLOIT ") && equals("event.direction", "to_server")))
+  (regexMatch("event.alert.signature", "^ET (EXPLOIT |WEB_SPECIFIC_APPS .*CVE-)") && equals("event.direction", "to_server")))
 afterEvents: []
 groupBy: []
 deduplicateBy: []
@@ -2870,7 +2870,7 @@ La règle native se déclenche sur toute alerte Suricata de sévérité moyenne.
 - les réponses 403 du reverse proxy (sid 2101201) ;
 - les échanges du pipeline SOC avec Ollama (port 11434) : leurs prompts contiennent des noms de signatures d'attaque. Suricata voit la même requête deux fois, avec l'adresse de docker-services côté LAN et l'adresse NAT côté WAN : les deux sont exclues, ainsi que la réponse ;
 - la signature 2610372 (`TGI HUNT wmic process call create`) quand n8n renvoie un rapport au poste d'administration : le nom de la signature contient le texte qu'elle recherche ;
-- les signatures traitées par la règle « Suricata - Inbound Attack Allowed on WAN (lab) », dont les adresses sont bannies automatiquement par le flow SOAR 5002 (chapitre 05). Les deux listes de signatures doivent rester identiques. Exception : `ET EXPLOIT`, présent seulement dans la règle du flow 5002. Une tentative d'exploitation reste ainsi visible, même quand son auteur est banni.
+- les signatures traitées par la règle « Suricata - Inbound Attack Allowed on WAN (lab) », dont les adresses sont bannies automatiquement par le flow SOAR 5002 (chapitre 05). Les deux listes de signatures doivent rester identiques. Exception : `ET EXPLOIT` et `ET WEB_SPECIFIC_APPS` (avec une CVE), présents seulement dans la règle du flow 5002. Une tentative d'exploitation reste ainsi visible, même quand son auteur est banni.
 
 **Autre correction :** la règle native déclarait `adversary: target`, ce qui présentait le WAN comme la source et l'attaquant comme la cible. Le clone utilise `adversary: origin`.
 

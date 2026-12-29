@@ -137,7 +137,7 @@ Légende : ✅ validée en v11.3.0 par un test réel ; 🔵 validée en passif (
 | [suricata-high-lab.yml](suricata/suricata-high-lab.yml) | ✅ | Clone de la règle native 875 |
 | [suricata-portscan-lab.yml](suricata/suricata-portscan-lab.yml) | ✅ | Clone de la règle native 525 |
 | [suricata-tunneling-lab.yml](suricata/suricata-tunneling-lab.yml) | ✅ | Clone de la règle native 530 |
-| [suricata-inbound-ban-lab.yml](suricata/suricata-inbound-ban-lab.yml) | ✅ | Déclencheur du flow SOAR 5002 : attaques entrantes laissées passer sur le WAN, signatures `ET EXPLOIT` comprises depuis le 25 décembre 2026 |
+| [suricata-inbound-ban-lab.yml](suricata/suricata-inbound-ban-lab.yml) | ✅ | Déclencheur du flow SOAR 5002 : attaques entrantes laissées passer sur le WAN, signatures `ET EXPLOIT` comprises depuis le 25 décembre 2026, `ET WEB_SPECIFIC_APPS` avec une CVE depuis le 29 décembre |
 
 ### SOAR et chien de garde
 
