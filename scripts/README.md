@@ -9,7 +9,7 @@ Sur OPNsense, `/conf/` est le dossier qui survit aux mises à jour : la copie de
 | Script | Emplacement | Planification | Rôle | Chapitre |
 |---|---|---|---|---|
 | [`soar_ban.sh`](soar_ban.sh) | `/usr/local/bin/` | appelé par le SOAR | Contrôle une adresse, puis la bannit dans CrowdSec | [05](../docs/05-soar.md) |
-| [`suricata-nightly-fix.sh`](suricata-nightly-fix.sh) | `/conf/` | chaque jour 0 h 30, lundi 5 h | Règles locales, Spamhaus et CINS en blocage, un seul redémarrage de Suricata | [07](../docs/07-custom-rules.md) |
+| [`suricata-nightly-fix.sh`](suricata-nightly-fix.sh) | `/conf/` | chaque jour 0 h 30, lundi 5 h | Règles NF et locales restaurées, Spamhaus et CINS en blocage, un seul redémarrage de Suricata | [07](../docs/07-custom-rules.md) |
 | [`soc-watchdog.sh`](soc-watchdog.sh) | `/conf/` | toutes les 5 minutes | Relance Suricata et CrowdSec, prévient UTMStack | [07](../docs/07-custom-rules.md) |
 | [`update-suricata-rules.sh`](update-suricata-rules.sh) | `/usr/local/bin/` | lundi 3 h | Règles de suricata-update | [07](../docs/07-custom-rules.md) |
 | [`update-nf-rules.sh`](update-nf-rules.sh) | `/usr/local/bin/` | lundi 4 h | Règles NF, converties pour Suricata 8 | [07](../docs/07-custom-rules.md) |

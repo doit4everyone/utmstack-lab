@@ -623,11 +623,54 @@ La cause la plus probable est l'ancien montage de ce chapitre. Trois tâches cro
 [`scripts/suricata-nightly-fix.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/suricata-nightly-fix.sh) remplace les trois tâches :
 
 1. il attend la fin de la mise à jour des règles d'OPNsense (`rule-updater.py`), 20 minutes au plus ;
-2. il restaure `custom.rules`, passe Spamhaus et CINS en `drop` ;
-3. il redémarre Suricata **une seule fois** ;
-4. il vérifie que Suricata tourne et l'écrit dans `/var/log/suricata-nightly-fix.log`.
+2. il restaure les trois fichiers NF depuis `/conf/` et les déclare dans `installed_rules.yaml` ;
+3. il restaure `custom.rules`, passe Spamhaus et CINS en `drop` ;
+4. il redémarre Suricata **une seule fois** ;
+5. il vérifie que Suricata tourne et l'écrit dans `/var/log/suricata-nightly-fix.log`.
 
 Contrepartie : l'inspection s'arrête environ une minute et demie par nuit.
+
+Si un fichier NF manque dans `/conf/`, le script l'écrit dans son journal (`WARNING: … missing or empty`) et continue. Sans les règles NF de la Partie 2, ce message est normal.
+
+### ⚠️ Incident du 30 décembre 2026 : Suricata redémarrait sans les règles NF
+
+La première version du script, en service du 26 au 30 décembre 2026, ne restaurait pas les règles NF. **Si vous l'avez installée, remplacez-la.**
+
+Trois mécanismes se combinaient :
+
+1. à minuit, OPNsense supprime de `opnsense.rules/` les fichiers absents de son dossier source `rules/`, dont les trois fichiers NF ;
+2. à 0 h 30 min 0 s, le script de nuit et le contrôle `nf-rules-check` partaient en même temps. Suricata démarrait à 0:30:03, les fichiers NF n'étaient prêts qu'à 0:30:05 ;
+3. `update-nf-rules.sh` demandait alors un rechargement (`kill -USR2`), mais Suricata ignore ce signal pendant son démarrage.
+
+Rien ne le signalait : Suricata tournait, et les fichiers NF étaient bien présents sur le disque, avec le bon nombre de règles. Seul le nombre d'alertes par heure le montrait :
+
+| Période | Alertes « NF - Known Scanner » | Explication |
+|---|---|---|
+| 28 décembre, 4 h à 23 h | 320 | règles chargées par les tâches du lundi |
+| 29 décembre, 0 h à 16 h | **0** | redémarrage de 0 h 30 sans les règles NF |
+| 29 décembre, 17 h à 22 h | 278 | redémarrages d'OPNsense à 14 h 04 et 16 h 09 : les fichiers NF étaient déjà sur le disque |
+| 30 décembre, 0 h à 12 h | **0** | de nouveau perdues à 0 h 30 |
+
+La correction tient en deux points : le script de nuit remet les fichiers NF **avant** le redémarrage, et `nf-rules-check` ne tourne plus entre 0 h et 1 h (voir [Persistance : Problème connu](#persistance--problème-connu)).
+
+**Validée la nuit du 31 décembre :** fichiers NF remis en place à 0:30:00, Suricata démarré à 0:30:03, et 61 alertes « NF - Known Scanner » entre 1 h et 10 h, là où il n'y en avait aucune les deux nuits précédentes.
+
+Pour contrôler une installation, comparer l'heure des fichiers NF à celle du démarrage de Suricata. Les fichiers doivent être **plus anciens** :
+
+```sh
+ls -l /usr/local/etc/suricata/opnsense.rules/NF-*.rules
+ps -axo lstart,command | grep '[s]uricata -D'
+```
+
+Puis compter les alertes NF par heure. Une nuit sans aucune ligne ne prouve rien à elle seule, car ces scanners passent par vagues, mais une journée entière est suspecte :
+
+```sh
+env LC_ALL=C grep -hF '"signature":"NF - Known Scanner' /var/log/suricata/eve.json | cut -c15-27 | sort | uniq -c
+```
+
+> ⚠️ **Ne pas copier les fichiers NF dans `rules/`**, contrairement à `suricata.rules` (Partie 1). L'idée semble plus simple, puisqu'OPNsense les réinstallerait lui-même. Mais il applique alors ses propres réglages : dans ce lab, un fichier de quatre règles `alert` et une règle `drop` placé dans `rules/` en est ressorti avec cinq règles `drop`. Les 827 règles `alert` de NF-local pourraient ainsi se mettre à bloquer du trafic légitime.
+
+> ℹ️ **Limite :** entre 0 h et 0 h 30, les règles NF peuvent encore manquer si OPNsense recharge Suricata à minuit. La règle de pare-feu du [chapitre 12](12-scanners-internet.html#bloquer-au-pare-feu--lalias-scanners_internet) bloque les scanners connus pendant ce temps.
 
 ### Le chien de garde
 
@@ -703,7 +746,7 @@ Résultat attendu : `DOWN: crowdsec, starting`, puis `UP: crowdsec restarted`.
 | Lundi, 4 h 30 et 4 h 40 | `modat-rule-update.sh`, `binaryedge-rule-update.sh` | aucun |
 | Lundi, 5 h | `suricata-nightly-fix.sh` | **redémarrage**, prend en compte toutes les règles du lundi |
 | Toutes les 5 minutes | `soc-watchdog.sh` | relance seulement s'il est arrêté |
-| Toutes les 30 minutes | contrôle de la présence des règles NF | rechargement seulement si elles manquaient |
+| Toutes les 30 minutes, sauf entre 0 h et 1 h | contrôle de la présence des règles NF (`nf-rules-check`) | rechargement seulement si elles manquaient |
 
 ---
 
@@ -757,16 +800,22 @@ service suricata restart
 
 ## Persistance : Problème connu
 
-OPNsense régénère le répertoire `opnsense.rules/` lors de chaque téléchargement de règles via l'UI (**Download → Apply**). Les fichiers NF sont alors supprimés. Le hook `98-soar-ban` ne restaure qu'au boot, pas lors d'un Download en cours d'utilisation.
+OPNsense régénère le répertoire `opnsense.rules/` à chaque installation de règles : la nuit à minuit, et lors de chaque téléchargement via l'UI (**Download → Apply**). Les fichiers NF sont alors supprimés. Le hook `98-soar-ban` ne les restaure qu'au démarrage du système.
 
-**Solution : cron de surveillance toutes les 30 minutes**
+**Solution :** la nuit, `suricata-nightly-fix.sh` les remet en place avant de redémarrer Suricata (Partie 7). Le reste du temps, un cron de surveillance passe toutes les 30 minutes :
 
 ```
 # /etc/cron.d/nf-rules-check
-*/30	*	*	*	*	root	test -f /usr/local/etc/suricata/opnsense.rules/NF-Scanners.rules || /usr/local/bin/update-nf-rules.sh >> /var/log/nf-rules-update.log 2>&1
+*/30	1-23	*	*	*	root	test -f /usr/local/etc/suricata/opnsense.rules/NF-Scanners.rules || /usr/local/bin/update-nf-rules.sh >> /var/log/nf-rules-update.log 2>&1
 ```
 
 Si `NF-Scanners.rules` est absent → `update-nf-rules.sh` est relancé automatiquement.
+
+> ⚠️ **`1-23` et non `*`.** Lancé à 0 h 30 en même temps que le script de nuit, ce contrôle réécrit les fichiers NF pendant que Suricata démarre. Pour corriger une installation existante :
+>
+> ```sh
+> sed -i '' 's#^\*/30[[:space:]]*\*#*/30 1-23#' /etc/cron.d/nf-rules-check
+> ```
 
 ---
 

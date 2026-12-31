@@ -35,7 +35,7 @@
 | [10 : Intégrations agents et sources de logs](docs/10-integrations-agents.md) | Agents Windows/Linux, M365, Azure Event Hub, SOC AI natif |
 | [10b : Sysmon, déploiement et configuration](docs/10-sysmon.md) | Sysmon v15.21, méthode registre ANSSI, WEF self-subscription → UTMStack |
 | [11 : Règles de corrélation YAML](docs/11-correlations-yaml.md) | Migration v11.3.0, 56 règles personnalisées (séries W, WD, S, L, M, A, règles du SOAR et clones de règles natives), 39 techniques MITRE ATT&CK |
-| [12 : Scanners Internet](docs/12-scanners-internet.md) | Couverture des règles NF mesurée, règles locales Modat, BinaryEdge, Censys et Group-IB, tableau de bord « Scanners Internet » |
+| [12 : Scanners Internet](docs/12-scanners-internet.md) | Couverture des règles NF mesurée, règles locales Modat, BinaryEdge, Censys et Group-IB, blocage au pare-feu, tableau de bord « Scanners Internet » |
 | [13 : Et pour une PME à petit budget ?](docs/13-pme-petit-budget.md) | Blocage des scanners sur six pare-feu propriétaires, priorités concrètes pour une PME sans SIEM |
 | [14 : Q-Feeds](docs/14-qfeeds.md) | Plugin Q-Feeds sur OPNsense, blocage des connexions du LAN vers les adresses malveillantes connues, journal du pare-feu dans UTMStack, règle de corrélation et test sans risque |
 

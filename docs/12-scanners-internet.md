@@ -1,6 +1,6 @@
 ---
 title: "Chapitre 12 : Scanners Internet, mesurer et combler les trous des règles NF | DoIt4Everyone"
-description: "Mesure de la couverture des règles NF face aux scanners Internet connus (liste OpenFilters et trafic réel sur 30 jours), règles Suricata locales régénérées depuis les listes officielles (Modat, BinaryEdge, Censys, Group-IB) et tableau de bord UTMStack « Scanners Internet »."
+description: "Mesure de la couverture des règles NF face aux scanners Internet connus (liste OpenFilters et trafic réel sur 30 jours), règles Suricata locales régénérées depuis les listes officielles (Modat, BinaryEdge, Censys, Group-IB), alias de blocage au pare-feu et tableau de bord UTMStack « Scanners Internet »."
 lang: fr
 ---
 <style>
@@ -36,6 +36,8 @@ lang: fr
 - [Modat (sid 1000048)](#modat-sid-1000048)
 - [BinaryEdge (sid 1000060 à 1000079)](#binaryedge-sid-1000060-à-1000079)
 - [Group-IB (sid 1000049) et Censys (sid 1000050)](#group-ib-sid-1000049-et-censys-sid-1000050)
+- [Shodan : une plage retirée des règles NF](#shodan--une-plage-retirée-des-règles-nf)
+- [Bloquer au pare-feu : l'alias `scanners_internet`](#bloquer-au-pare-feu--lalias-scanners_internet)
 - [Ce que le lab ne bloque pas, et pourquoi](#ce-que-le-lab-ne-bloque-pas-et-pourquoi)
 - [Vérifier l'absence de double comptage](#vérifier-labsence-de-double-comptage)
 - [Tableau de bord « Scanners Internet »](#tableau-de-bord--scanners-internet-)
@@ -46,7 +48,7 @@ lang: fr
 
 Les règles NF de networkforensic.dk (chapitre 07) bloquent en `drop` les scanners Internet connus : Shodan, Censys, Shadowserver, Onyphe et des dizaines d'autres. Ce chapitre répond à une question simple : **que laissent-elles passer ?** Il décrit la méthode de mesure, les règles locales ajoutées pour combler les trous qui comptent vraiment, et le tableau de bord qui permet de suivre le résultat.
 
-Toutes les mesures ont été faites dans le lab entre le 17 et le 21 novembre 2026, sur UTMStack v11.3 CE et OPNsense 26.1 (Suricata 8).
+Les mesures de couverture ont été faites dans le lab entre le 17 et le 21 novembre 2026, sur UTMStack v11.3 CE et OPNsense 26.1 (Suricata 8). Le cas Shodan et le blocage au pare-feu datent du 30 décembre 2026 (OPNsense 26.7).
 
 ---
 
@@ -70,7 +72,7 @@ Les règles NF reposent sur des listes maintenues à la main, qui prennent du re
 
 Le dépôt GitHub [OpenFilters/internet-scanners](https://github.com/OpenFilters/internet-scanners) rassemble les plages d'adresses des scanners Internet connus, une organisation par fichier (`cidr/<organisation>_v4.txt`). Au moment de la mesure (mise à jour du 15 novembre 2026), il couvre **75 organisations et 77 975 adresses IPv4**, sous licence Unlicense.
 
-> ⚠️ C'est une liste **communautaire**. Pour Modat, elle contient des plages /24 plus larges que la liste officielle. Elle sert ici d'outil de mesure, pas de liste de blocage : chaque règle locale décrite plus bas repose sur une liste officielle ou sur une vérification indépendante.
+> ⚠️ C'est une liste **communautaire**. Pour Modat, elle contient des plages /24 plus larges que la liste officielle. Elle sert ici d'outil de mesure : chaque règle Suricata locale décrite plus bas repose sur une liste officielle ou sur une vérification indépendante. Depuis le 30 décembre 2026, elle alimente aussi une règle de pare-feu, limitée au trafic entrant ([voir plus bas](#bloquer-au-pare-feu--lalias-scanners_internet)).
 
 ### Extraire les adresses des règles NF
 
@@ -324,7 +326,94 @@ Ces deux règles sont fixes : la page Censys est à revérifier de temps en temp
 
 ---
 
+## Shodan : une plage retirée des règles NF
+
+Le 30 décembre 2026, l'adresse publique du lab figure de nouveau sur Shodan, avec les ports 80, 500 et 4500. InternetDB, l'accès gratuit et sans compte aux données de Shodan, montre aussi le port 443 :
+
+```sh
+fetch -qo - https://internetdb.shodan.io/VOTRE_ADRESSE_PUBLIQUE
+```
+
+La fiche Shodan donne l'heure exacte de chaque passage, en UTC. Il suffit de chercher la même heure, convertie en heure locale, dans `eve.json` et dans le journal de nginx. Résultat : une seule sonde, `165.227.55.4`, vue le 28 décembre sur le port 500 et le 30 sur le port 80. Son nom confirme l'origine :
+
+```sh
+drill -x 165.227.55.4 | grep PTR
+# kiwi.census.shodan.io.
+```
+
+**La cause est une mise à jour de la liste.** En juin 2026, les règles NF bloquaient toute la plage `165.227.55.0/24`. La version de novembre remplace les plages par 47 adresses isolées, et celle-ci n'en fait pas partie. Une liste peut donc aussi **perdre** des adresses : une couverture vérifiée une fois n'est pas acquise.
+
+Le 30 décembre, nginx a répondu à deux requêtes (`/` et `/robots.txt`) avant que Suricata bloque la suite de la visite, moins d'une seconde après la première. C'était trop tard : une seule réponse suffit pour être indexé. Pour la même raison, un bannissement par le SOAR ou CrowdSec ne peut pas empêcher une première indexation.
+
+> ℹ️ La règle NF pour Shodan en TCP exige `flow:established` : elle ne bloque qu'une fois la connexion ouverte. La bannière est protégée, mais le port apparaît ouvert. Un blocage au pare-feu, lui, arrête le premier paquet.
+
+La nuit du 30 décembre, un second défaut s'ajoutait : Suricata avait redémarré sans les règles NF ([chapitre 07, partie 7](07-custom-rules.html#partie-7--un-seul-redémarrage-nocturne-et-un-chien-de-garde)). Il n'explique pas le passage du 28 décembre, pendant lequel elles étaient chargées.
+
+---
+
+## Bloquer au pare-feu : l'alias `scanners_internet`
+
+Plutôt que d'ajouter une règle Suricata par scanner, une règle de pare-feu bloque toute la liste OpenFilters dès le premier paquet. OPNsense la télécharge lui-même chaque jour : pas de script, pas de rechargement de Suricata.
+
+### Créer l'alias
+
+**Firewall → Aliases**, puis `+` :
+
+| Champ | Valeur |
+|---|---|
+| Name | `scanners_internet` |
+| Type | URL Table (IPs) |
+| Refresh Frequency | 1 jour |
+| Content | `https://raw.githubusercontent.com/OpenFilters/internet-scanners/main/cidr/scanners_v4.txt` |
+
+Enregistrer, puis **Apply**. Vérifier que la table est remplie :
+
+```sh
+pfctl -t scanners_internet -T show | wc -l
+pfctl -t scanners_internet -T show | grep -w 165.227.55.4
+```
+
+Dans le lab, le 30 décembre 2026 : **26 201 entrées**, soit environ 76 000 adresses.
+
+### Créer la règle
+
+**Firewall → Rules**, interface **WAN** :
+
+| Champ | Valeur |
+|---|---|
+| Action | **Block** (le formulaire propose Pass par défaut) |
+| Quick | coché |
+| Direction | In |
+| Version | IPv4 |
+| Protocol | any |
+| Source | `scanners_internet` |
+| Destination | any |
+| Log | coché |
+| Description | `Scanners Internet connus - blocage WAN` |
+
+La règle doit se trouver **au-dessus** de toutes les autorisations du WAN : elles sont en `quick`, la première qui correspond l'emporte. Après **Apply**, contrôler l'ordre :
+
+```sh
+pfctl -sr | grep -nE 'scanners_internet|port = (http|https|isakmp|ipsec-nat-t)'
+```
+
+La ligne `block` doit porter un numéro plus petit que les lignes `pass`.
+
+### Avant de l'activer
+
+- **Accès distants.** La règle passe aussi avant les VPN. Tester l'adresse publique de chaque site distant : `pfctl -t scanners_internet -T test ADRESSE` doit répondre `0/1 addresses match`.
+- **Certificats Let's Encrypt.** Avec la validation HTTP-01, Let's Encrypt contacte le port 80 [depuis plusieurs endroits](https://community.letsencrypt.org/t/multi-perspective-validation-geoblocking-faq/218158), sans publier ses adresses. Surveiller le premier renouvellement, ou passer à la validation DNS-01, qui ne demande aucun port ouvert.
+
+### Pourquoi garder les règles NF
+
+- **Les deux sources se complètent.** Sur les 47 adresses Shodan de la liste NF, 10 manquent dans la liste OpenFilters. À l'inverse, les règles Shodan en place dans le lab ne couvraient que 49 des 80 entrées d'OpenFilters.
+- **Suricata voit le trafic avant le pare-feu.** Les scanners déjà bloqués par les règles NF continuent d'alimenter le tableau de bord ci-dessous. La règle de pare-feu n'arrête que ceux qu'elles laissent passer, et son journal montre donc directement leurs trous.
+
+---
+
 ## Ce que le lab ne bloque pas, et pourquoi
+
+Ce tableau concerne les **règles Suricata**. La plupart de ces organisations figurent dans la liste OpenFilters : leur trafic entrant est donc bloqué au pare-feu depuis le 30 décembre 2026.
 
 | Organisation | Décision | Raison |
 |---|---|---|
@@ -396,9 +485,11 @@ Toutes les visualisations « Scanners - » filtrent aussi sur `event.eventType` 
 
 ## Limites
 
-- **Bloquer les scanners connus ne protège pas un service exposé.** Cela retire l'adresse du lab des catalogues publics (Shodan, Censys, Modat) et réduit le bruit, mais les attaquants scannent depuis leurs propres adresses, absentes de toute liste. La seule vraie protection d'un service sensible reste de ne pas l'exposer.
-- **Les listes changent.** Les règles régénérées (Modat, BinaryEdge) suivent les listes officielles ; les règles fixes (Group-IB, Censys) et les règles NF vieillissent. La mesure de ce chapitre est à refaire périodiquement, par exemple chaque trimestre, avec les mêmes scripts.
-- **La liste OpenFilters est communautaire.** Elle sert à mesurer, pas à bloquer.
+- **Bloquer les scanners connus ne protège pas un service exposé.** Cela limite la présence de l'adresse du lab dans les catalogues publics (Shodan, Censys, Modat) et réduit le bruit, mais il suffit d'une sonde absente des listes pour y revenir, et les attaquants scannent depuis leurs propres adresses, absentes de toute liste. La seule vraie protection d'un service sensible reste de ne pas l'exposer.
+- **Les listes changent, et peuvent perdre des adresses.** Les règles régénérées (Modat, BinaryEdge) suivent les listes officielles ; les règles fixes (Group-IB, Censys) et les règles NF vieillissent. La mesure de ce chapitre est à refaire périodiquement, par exemple chaque trimestre, avec les mêmes scripts.
+- **La liste OpenFilters est communautaire.** Elle peut contenir une adresse légitime. Le lab ne l'utilise que pour refuser des connexions **entrantes** : une machine du lab peut toujours contacter ces adresses. Ne pas la charger sur le LAN en sortie.
+- **Un scanner inconnu de toutes les listes passe encore.** Seule une autorisation par pays (alias GeoIP sur les règles du WAN) ou la fermeture du port règle ce cas. Le lab ne filtre pas par pays, pour continuer d'observer les attaques.
+- **Les fiches existantes restent en ligne un certain temps.** Après un blocage, regarder la date de dernière observation, pas la présence de la fiche.
 - **Les adresses cloud sont réattribuées.** Une sonde BinaryEdge hébergée chez AWS peut appartenir à quelqu'un d'autre la semaine suivante. Le risque est limité par la régénération hebdomadaire et par le fait que la règle ne vise que le trafic entrant vers `$HOME_NET`.
 
 ---
@@ -481,7 +572,7 @@ Pour une PME, l'ordre raisonnable est : réduire d'abord ce qui est exposé, pui
 
 ---
 
-> ℹ️ *Testé sur UTMStack v11.3 CE, OPNsense 26.1, Suricata 8, novembre 2026.*
+> ℹ️ *Mesures : UTMStack v11.3 CE, OPNsense 26.1, Suricata 8, novembre 2026. Cas Shodan et blocage au pare-feu : OPNsense 26.7.11, Suricata 8.0.9, décembre 2026.*
 
 ---
 

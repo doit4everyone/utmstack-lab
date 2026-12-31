@@ -10,6 +10,7 @@
 PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 export PATH
 RULES="/usr/local/etc/suricata/opnsense.rules"
+INSTALLED="/usr/local/etc/suricata/installed_rules.yaml"
 LOCK="/var/run/suricata-nightly.lock"
 exec >> /var/log/suricata-nightly-fix.log 2>&1
 
@@ -24,6 +25,18 @@ while pgrep -f rule-updater.py > /dev/null && [ "$n" -lt 20 ]; do
     n=$((n + 1))
 done
 [ "$n" -gt 0 ] && echo "$(date) waited $n min for rule-updater"
+
+# Règles NF : OPNsense les efface à minuit (fichiers absents de son dossier source).
+# Elles sont remises ici, avant le redémarrage : remises après, elles ne sont pas chargées.
+# Ne pas les copier dans rules/ : OPNsense y applique ses réglages et peut changer alert en drop.
+for f in NF-Scanners NF-local NF-Suricata; do
+    if [ -s "/conf/$f.rules" ]; then
+        cp "/conf/$f.rules" "$RULES/$f.rules"
+        grep -q "$f\.rules" "$INSTALLED" || echo " - $f.rules" >> "$INSTALLED"
+    else
+        echo "$(date) WARNING: /conf/$f.rules missing or empty"
+    fi
+done
 
 # Règles locales restaurées, Spamhaus et CINS en blocage
 cp /conf/custom.rules "$RULES/custom.rules"
