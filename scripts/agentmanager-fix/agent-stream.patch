@@ -1,0 +1,181 @@
+diff --git a/agent-manager/agent/agent_imp.go b/agent-manager/agent/agent_imp.go
+index 99c751f6..fe5502d1 100644
+--- a/agent-manager/agent/agent_imp.go
++++ b/agent-manager/agent/agent_imp.go
+@@ -282,31 +282,28 @@ func (s *AgentService) AgentStream(stream AgentService_AgentStreamServer) error
+ 	}
+ 	idUint := uint(idInt)
+ 
++	// A reconnecting agent replaces its previous stream instead of being
++	// rejected: the previous one may be dead without the server knowing yet.
+ 	s.AgentStreamMutex.Lock()
+-	if _, ok := s.AgentStreamMap[idUint]; ok {
+-		s.AgentStreamMutex.Unlock()
+-		return status.Error(codes.AlreadyExists, "stream already exists")
+-	}
+ 	s.AgentStreamMap[idUint] = stream
+ 	s.AgentStreamMutex.Unlock()
+ 
++	// Only remove our own entry, never the stream that replaced it.
++	defer func() {
++		s.AgentStreamMutex.Lock()
++		if s.AgentStreamMap[idUint] == stream {
++			delete(s.AgentStreamMap, idUint)
++		}
++		s.AgentStreamMutex.Unlock()
++	}()
++
+ 	for {
+ 		in, err := stream.Recv()
+ 		if err == io.EOF {
+-			err = utils.WaitForReconnect(stream.Context(), stream)
+-			if err != nil {
+-				s.AgentStreamMutex.Lock()
+-				delete(s.AgentStreamMap, idUint)
+-				s.AgentStreamMutex.Unlock()
+-
+-				return status.Error(codes.Internal, fmt.Sprintf("failed to reconnect: %v", err))
+-			}
+-			continue
++			// A finished stream never resumes: the agent opens a new one.
++			return nil
+ 		}
+ 		if err != nil {
+-			s.AgentStreamMutex.Lock()
+-			delete(s.AgentStreamMap, idUint)
+-			s.AgentStreamMutex.Unlock()
+ 			return status.Error(codes.Internal, fmt.Sprintf("failed to receive message: %v", err))
+ 		}
+ 
+@@ -344,7 +341,9 @@ func (s *AgentService) ProcessCommand(stream PanelService_ProcessCommandServer)
+ 		if err != nil {
+ 			return status.Error(codes.InvalidArgument, "invalid agent ID")
+ 		}
++		s.AgentStreamMutex.Lock()
+ 		agentStream, ok := s.AgentStreamMap[uint(streamId)]
++		s.AgentStreamMutex.Unlock()
+ 		if !ok {
+ 			return status.Errorf(codes.NotFound, "agent not found or is disconnected")
+ 		}
+diff --git a/agent-manager/agent/agent_stream_test.go b/agent-manager/agent/agent_stream_test.go
+new file mode 100644
+index 00000000..d490e0b8
+--- /dev/null
++++ b/agent-manager/agent/agent_stream_test.go
+@@ -0,0 +1,116 @@
++package agent
++
++import (
++	"context"
++	"sync"
++	"testing"
++	"time"
++
++	"google.golang.org/grpc"
++	"google.golang.org/grpc/metadata"
++)
++
++// fakeAgentStream stands in for one agent's connection. Recv blocks until the
++// test feeds it something or closes it, which is how a real idle stream behaves
++// and what makes the takeover observable.
++type fakeAgentStream struct {
++	grpc.ServerStream
++	incoming chan *BidirectionalStream
++
++	mu   sync.Mutex
++	sent []*BidirectionalStream
++}
++
++func newFakeAgentStream() *fakeAgentStream {
++	return &fakeAgentStream{incoming: make(chan *BidirectionalStream, 4)}
++}
++
++func (f *fakeAgentStream) Context() context.Context {
++	return metadata.NewIncomingContext(context.Background(), metadata.New(map[string]string{
++		"id": "1", "key": "k", "type": "agent",
++	}))
++}
++
++func (f *fakeAgentStream) Recv() (*BidirectionalStream, error) {
++	msg, ok := <-f.incoming
++	if !ok {
++		return nil, context.Canceled
++	}
++	return msg, nil
++}
++
++func (f *fakeAgentStream) Send(m *BidirectionalStream) error {
++	f.mu.Lock()
++	defer f.mu.Unlock()
++	f.sent = append(f.sent, m)
++	return nil
++}
++
++func newTestService() *AgentService {
++	return &AgentService{
++		AgentStreamMap:       make(map[uint]AgentService_AgentStreamServer),
++		CommandResultChannel: make(map[string]chan *CommandResult),
++	}
++}
++
++// waitFor gives a goroutine a bounded chance to reach the state we care about.
++func waitFor(t *testing.T, what string, cond func() bool) {
++	t.Helper()
++	deadline := time.Now().Add(3 * time.Second)
++	for time.Now().Before(deadline) {
++		if cond() {
++			return
++		}
++		time.Sleep(2 * time.Millisecond)
++	}
++	t.Fatalf("timed out waiting for %s", what)
++}
++
++func (s *AgentService) streamFor(id uint) AgentService_AgentStreamServer {
++	s.AgentStreamMutex.Lock()
++	defer s.AgentStreamMutex.Unlock()
++	return s.AgentStreamMap[id]
++}
++
++// An agent that reconnects used to be turned away with AlreadyExists, because
++// the server still held the dead stream it left behind. Commands kept failing
++// with "agent not found or is disconnected" until Recv finally gave up on the
++// corpse, so the fix for a mute agent has to include letting it back in.
++func TestReconnectingAgentTakesOverItsStream(t *testing.T) {
++	s := newTestService()
++
++	first := newFakeAgentStream()
++	go func() { _ = s.AgentStream(first) }()
++	waitFor(t, "the first stream to register", func() bool { return s.streamFor(1) == AgentService_AgentStreamServer(first) })
++
++	second := newFakeAgentStream()
++	go func() { _ = s.AgentStream(second) }()
++	waitFor(t, "the reconnecting agent to take over", func() bool { return s.streamFor(1) == AgentService_AgentStreamServer(second) })
++}
++
++// The old handler eventually notices its stream is dead. If it deleted the map
++// entry unconditionally it would evict the connection that replaced it, and the
++// agent would be unreachable despite being connected.
++func TestDepartingHandlerDoesNotEvictTheStreamThatReplacedIt(t *testing.T) {
++	s := newTestService()
++
++	first := newFakeAgentStream()
++	firstReturned := make(chan struct{})
++	go func() { _ = s.AgentStream(first); close(firstReturned) }()
++	waitFor(t, "the first stream to register", func() bool { return s.streamFor(1) == AgentService_AgentStreamServer(first) })
++
++	second := newFakeAgentStream()
++	go func() { _ = s.AgentStream(second) }()
++	waitFor(t, "the reconnecting agent to take over", func() bool { return s.streamFor(1) == AgentService_AgentStreamServer(second) })
++
++	close(first.incoming)
++	select {
++	case <-firstReturned:
++	case <-time.After(3 * time.Second):
++		t.Fatal("the first handler never returned")
++	}
++
++	if got := s.streamFor(1); got != AgentService_AgentStreamServer(second) {
++		t.Fatalf("the departing handler evicted the live stream: map holds %v, want the second stream", got)
++	}
++}

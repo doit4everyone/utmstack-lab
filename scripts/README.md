@@ -27,6 +27,7 @@ Ces scripts lisent les identifiants OpenSearch dans `/root/.os.curl` (`chmod 600
 | [`utmstack-pre-restart.sh`](utmstack-pre-restart.sh) | à la main | Redémarre le backend sans rejeu du SOAR | [05](../docs/05-soar.md) |
 | [`utmstack-syslog-pipeline.sh`](utmstack-syslog-pipeline.sh) | toutes les 5 minutes | Pipeline CrowdSec et répliques des index | [04](../docs/04-dashboards.md), [01](../docs/01-installation.md) |
 | [`utmstack-soc-stats.py`](utmstack-soc-stats.py) | toutes les heures | Nombre d'adresses distinctes bloquées | [04](../docs/04-dashboards.md) |
+| [`agentmanager-fix/`](agentmanager-fix/) | à la main, v11.4.11 seulement | Corrige la reconnexion des agents, qui arrête le SOAR en silence | [05](../docs/05-soar.md#quand-lagent-nobéit-plus--un-bug-de-reconnexion-de-la-v11) |
 | [`scanners/`](scanners/) | à la main | Mesure de la couverture des scanners Internet | [12](../docs/12-scanners-internet.md) |
 
 ## Machines Windows

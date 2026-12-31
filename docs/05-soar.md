@@ -1,6 +1,6 @@
 ---
 title: "SOAR & Automatisation : UTMStack Lab | DoIt4Everyone"
-description: "SOAR UTMStack v11.4 : bannissement automatique par CrowdSec via SSH, récidivistes, exclusion des adresses internes et de l'adresse publique, contrôle de sécurité #2836, fermeture des alertes, redémarrage du backend sans rejeu."
+description: "SOAR UTMStack v11.4 : bannissement automatique par CrowdSec via SSH, récidivistes, exclusion des adresses internes et de l'adresse publique, contrôle de sécurité #2836, fermeture des alertes, redémarrage du backend sans rejeu, agent ONLINE qui ne reçoit plus les commandes."
 lang: fr
 ---
 <style>
@@ -440,7 +440,7 @@ cscli decisions delete --ip 192.0.2.10
 sed -i '' '/ 192\.0\.2\.10$/d' /conf/soar_recent_bans.txt
 ```
 
-**En conditions réelles**, une adresse publique produit régulièrement des lignes `START` suivies de `BAN`, `BAN RECIDIVE` ou `SKIP`. Leur absence prolongée doit faire soupçonner une panne.
+**En conditions réelles**, une adresse publique produit régulièrement des lignes `START` suivies de `BAN`, `BAN RECIDIVE` ou `SKIP`. Leur absence prolongée doit faire soupçonner une panne : commencer par [vérifier que l'agent obéit](#quand-lagent-nobéit-plus--un-bug-de-reconnexion-de-la-v11).
 
 ---
 
@@ -579,12 +579,96 @@ La cause et la correction sont décrites au [chapitre 07](07-custom-rules.md#par
 
 ---
 
+## Quand l'agent n'obéit plus : un bug de reconnexion de la v11
+
+Du 29 au 31 décembre 2026, le SOAR du lab n'a banni personne pendant **40 heures** : 85 exécutions en échec, et aucun voyant rouge. Les flows étaient actifs, les alertes arrivaient, l'agent était affiché `ONLINE` et son service Windows `Running`.
+
+### Reconnaître la panne
+
+Dans la console interactive, l'agent est `ONLINE`, mais toute commande répond :
+
+```
+NOT_FOUND: agent not found or is disconnected
+```
+
+La base garde la trace des échecs :
+
+```bash
+docker exec -i $(docker ps -qf name=utmstack_postgres) psql -U postgres -d utmstack -c \
+"SELECT execution_status, count(*), min(execution_date), max(execution_date) FROM utm_alert_response_rule_execution WHERE execution_date > now() - interval '3 days' GROUP BY 1;"
+```
+
+**Remise en marche immédiate**, sur la machine de l'agent :
+
+```powershell
+Restart-Service UTMStackAgent
+```
+
+Les bannissements manqués ne sont pas rejoués.
+
+### La cause
+
+L'agent a deux liaisons avec le serveur : l'une signale sa présence, l'autre reçoit les commandes. Quand Windows coupe la connexion (ici, une mise à jour de VMware Tools qui a reconfiguré la carte réseau), l'agent revient au bout de 10 secondes. Le serveur garde encore l'ancienne liaison de commande et **refuse la nouvelle** (« stream already exists »). L'agent ne traite pas ce refus comme une coupure : il attend sans fin sur une liaison morte et n'écrit rien de plus dans son journal. La liaison de présence, elle, se rétablit, d'où le statut `ONLINE`.
+
+Le défaut est dans le composant `agent-manager`. Le code est commun aux agents Windows et Linux : changer d'agent ne règle rien. Il est corrigé en v12, mais pas dans la v11.4.11, dernière version de la branche v11 à la date de rédaction.
+
+### Le reproduire
+
+Depuis une console de la machine virtuelle, car une session Bureau à distance se fige quelques secondes :
+
+```powershell
+Get-NetAdapter
+Restart-NetAdapter -Name "Ethernet0"
+```
+
+Attendre 3 minutes **sans relancer l'agent**, puis tester une adresse de documentation dans la console SOAR : `soar_ban.bat 192.0.2.10`.
+
+> ℹ️ Bloquer le port 9000 au pare-feu ne reproduit pas la panne : dans nos deux essais, le serveur a fermé l'ancienne liaison avant le retour de l'agent.
+
+### Le correctif
+
+Le dossier [`scripts/agentmanager-fix/`](https://github.com/doit4everyone/utmstack-lab/tree/main/scripts/agentmanager-fix) contient une adaptation du correctif de la v12 : la nouvelle liaison remplace l'ancienne au lieu d'être refusée. Le script télécharge le code officiel de la v11.4.11, applique le correctif, lance deux tests, puis fabrique une image locale. Seul le programme `agent-manager` est remplacé.
+
+> ⚠️ **Modification non officielle, pour la v11.4.11 uniquement.** Prendre un snapshot de la VM avant. Le script s'arrête si la version est différente, ou s'il reste moins de 3 Go de mémoire ou 8 Go de disque.
+
+Sur le serveur UTMStack, en root :
+
+```bash
+mkdir -p /root/agentmanager-fix && cd /root/agentmanager-fix
+for f in Dockerfile agent-stream.patch construire.sh; do
+  curl -fsSLO https://raw.githubusercontent.com/doit4everyone/utmstack-lab/main/scripts/agentmanager-fix/$f
+done
+bash construire.sh 2>&1 | tee construction.log
+```
+
+Attendu : deux lignes `--- PASS`, puis `Image prête`. Rien n'est encore déployé. Ensuite :
+
+```bash
+docker service update --no-resolve-image --image agent-manager-corrige:11.4.11 utmstack_agentmanager
+docker service ps utmstack_agentmanager | head -3
+```
+
+Tous les agents se déconnectent un instant, puis reviennent. Relancer une fois l'agent s'il était déjà bloqué, puis refaire le test de la carte réseau. Retour en arrière : `docker service rollback utmstack_agentmanager`.
+
+### Résultat
+
+| Coupure de la carte réseau | Image | Retour de l'agent | Commande |
+|---|---|---|---|
+| 31 décembre, 14:00:13 | officielle | `ONLINE` | `NOT_FOUND` |
+| 31 décembre, 14:57:36 | corrigée | 14:57:46 | ban appliqué |
+| 31 décembre, 15:03:22 | corrigée | 15:03:33 | ban appliqué |
+
+> ⚠️ **Une mise à jour d'UTMStack remet l'image officielle.** Après chaque mise à jour, refaire le test. Sans le correctif, relancer `UTMStackAgent` après chaque mise à jour de VMware Tools ou modification de la carte réseau.
+
+---
+
 ## Limitations connues : UTMStack v11 Community Edition
 
 | Limitation | Description | Contournement |
 |---|---|---|
 | **PENDING permanent** (v11.2.8) | Exécutions jamais marquées terminées ; `EXECUTED` depuis la v11.3.0 | Purge conservée toutes les 5 min |
 | **Valeurs refusées** (v11.4) | Horodatage, longitude négative et IPv6 bloqués par le contrôle #2836, sans alerte | Ne pas les transmettre, surveiller le journal du backend |
+| **Agent `ONLINE` sans commandes** (v11.4.11) | Reconnexion refusée après une coupure réseau : tous les flows échouent en silence | Relancer l'agent, ou [corriger `agent-manager`](#quand-lagent-nobéit-plus--un-bug-de-reconnexion-de-la-v11) |
 | **Alert ID non exposé** | `$(alertId)`, `$(id)`, `$(uuid)` retournent null dans les variables SOAR | Fermeture via cron (15 min) |
 | **API Keys bloquées** | UI Enterprise : la table `api_keys` existe en base mais l'interface est verrouillée | Token JWT browser (13 mois) dans `/conf/utmstack_token.txt` |
 | **Playbooks intégrés** (v11.2.8) | 17 règles prédéfinies Windows/Linux, toutes désactivées, aucune pour Suricata ou le réseau | Créer ses propres flows (5000 à 5002) |
