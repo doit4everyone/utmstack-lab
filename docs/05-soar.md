@@ -610,7 +610,7 @@ Les bannissements manqués ne sont pas rejoués.
 
 L'agent a deux liaisons avec le serveur : l'une signale sa présence, l'autre reçoit les commandes. Quand Windows coupe la connexion (ici, une mise à jour de VMware Tools qui a reconfiguré la carte réseau), l'agent revient au bout de 10 secondes. Le serveur garde encore l'ancienne liaison de commande et **refuse la nouvelle** (« stream already exists »). L'agent ne traite pas ce refus comme une coupure : il attend sans fin sur une liaison morte et n'écrit rien de plus dans son journal. La liaison de présence, elle, se rétablit, d'où le statut `ONLINE`.
 
-Le défaut est dans le composant `agent-manager`. Le code est commun aux agents Windows et Linux : changer d'agent ne règle rien. Il est corrigé en v12, mais pas dans la v11.4.11, dernière version de la branche v11 à la date de rédaction.
+Le défaut est dans le composant `agent-manager`. Le code est commun aux agents Windows et Linux : changer d'agent ne règle rien. Il est corrigé en v12, mais pas dans la v11.4.11, dernière version de la branche v11 à la date de rédaction. Le bug a été signalé à l'éditeur le 31 décembre 2026, avec le correctif proposé pour la v11 : [ticket n° 3370](https://github.com/utmstack/UTMStack/issues/3370).
 
 ### Le reproduire
 
