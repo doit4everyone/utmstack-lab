@@ -15,7 +15,7 @@ rules/
 ├── microsoft-365/       → journaux O365, Entra ID, Exchange, Purview
 ├── azure/               → Azure Activity Log et Event Grid (non revalidées)
 ├── suricata/            → clones de règles natives Suricata et déclencheur du flow SOAR 5002
-├── soar/                → déclencheur du flow SOAR 5001, connexions sortantes, chien de garde
+├── soar/                → déclencheur du flow SOAR 5001, connexions sortantes, chien de garde, SOAR en échec
 ├── opnsense/            → journal du pare-feu OPNsense (Q-Feeds)
 ├── pipeline/            → supervision du pipeline SOC (heartbeat)
 └── retirees/            → règles retirées en v11.3.0, conservées pour référence
@@ -146,6 +146,7 @@ Légende : ✅ validée en v11.3.0 par un test réel ; 🔵 validée en passif (
 | [suricata-network-anomaly.yml](soar/suricata-network-anomaly.yml) | ✅ | Déclencheur du flow SOAR 5001. Ne pas la renommer : le flow la reconnaît à son nom |
 | [soar-outbound-malicious-ip.yml](soar/soar-outbound-malicious-ip.yml) | ✅ | Poste interne qui contacte une adresse signalée : alerte à examiner, sans bannissement |
 | [soc-watchdog.yml](soar/soc-watchdog.yml) | ✅ | Suricata, CrowdSec ou son module de blocage arrêté sur OPNsense ([chapitre 07](https://doit4everyone.github.io/utmstack-lab/docs/07-custom-rules.html)) |
+| [soar-health.yml](soar/soar-health.yml) | ✅ | SOAR en échec, message syslog émis par `soar-health.sh` ([chapitre 05](https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html)) |
 
 ### OPNsense (journal du pare-feu)
 

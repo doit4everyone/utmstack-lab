@@ -34,7 +34,7 @@
 | [09 : Pipeline SOC augmenté par IA locale](docs/09-pipeline-llm.md) | Ollama + n8n, tri déterministe, threat intelligence, comparatif LLM, [guide de déploiement](docs/09-pipeline-llm-deploiement.md) |
 | [10 : Intégrations agents et sources de logs](docs/10-integrations-agents.md) | Agents Windows/Linux, M365, Azure Event Hub, SOC AI natif |
 | [10b : Sysmon, déploiement et configuration](docs/10-sysmon.md) | Sysmon v15.21, méthode registre ANSSI, WEF self-subscription → UTMStack |
-| [11 : Règles de corrélation YAML](docs/11-correlations-yaml.md) | Migration v11.3.0, 56 règles personnalisées (séries W, WD, S, L, M, A, règles du SOAR et clones de règles natives), 39 techniques MITRE ATT&CK |
+| [11 : Règles de corrélation YAML](docs/11-correlations-yaml.md) | Migration v11.3.0, 57 règles personnalisées (séries W, WD, S, L, M, A, règles du SOAR et clones de règles natives), 39 techniques MITRE ATT&CK |
 | [12 : Scanners Internet](docs/12-scanners-internet.md) | Couverture des règles NF mesurée, règles locales Modat, BinaryEdge, Censys et Group-IB, blocage au pare-feu, tableau de bord « Scanners Internet » |
 | [13 : Et pour une PME à petit budget ?](docs/13-pme-petit-budget.md) | Blocage des scanners sur six pare-feu propriétaires, priorités concrètes pour une PME sans SIEM |
 | [14 : Q-Feeds](docs/14-qfeeds.md) | Plugin Q-Feeds sur OPNsense, blocage des connexions du LAN vers les adresses malveillantes connues, journal du pare-feu dans UTMStack, règle de corrélation et test sans risque |
@@ -43,7 +43,7 @@
 |--------|-------------|
 | [Checklist Migration OPNsense 26.1](docs/06-migration-checklist.md) | Points de vigilance après la migration OPNsense 25.7 → 26.1 |
 | [Réduction du bruit : règles de corrélation](docs/correlation-rules-tuning.md) | Alert fatigue, diagnostic OpenSearch/PostgreSQL, automatisation post-restart |
-| [Bibliothèque de règles personnalisées](rules/) | 56 règles YAML pour v11.3.0 et suivantes, avec leur statut de validation, et les règles retirées |
+| [Bibliothèque de règles personnalisées](rules/) | 57 règles YAML pour v11.3.0 et suivantes, avec leur statut de validation, et les règles retirées |
 | [Scripts](scripts/) | SOAR, redémarrage nocturne de Suricata, chien de garde, règles NF, Modat et BinaryEdge, redémarrage du backend : rôle, machine et planification de chacun |
 | [Configurations OPNsense](configs/opnsense/) | Hook de démarrage `98-soar-ban`, tâches cron |
 | [Workflows Pipeline IA](scripts/) | JSON n8n, scripts heartbeat systemd (le Modelfile est dans le guide de déploiement du chapitre 09) |
@@ -54,7 +54,7 @@
 
 ## 🎯 Règles de corrélation YAML custom
 
-56 règles pour UTMStack v11.3.0 et suivantes, organisées par source de logs. 36 sont validées par un test ou un cas réel, 3 en passif ; 5 ne sont pas testables dans le lab ; les 12 règles Azure sont réécrites mais pas encore revalidées. Le statut de chaque règle est dans le [README de la bibliothèque](rules/README.md).
+57 règles pour UTMStack v11.3.0 et suivantes, organisées par source de logs. 37 sont validées par un test ou un cas réel, 3 en passif ; 5 ne sont pas testables dans le lab ; les 12 règles Azure sont réécrites mais pas encore revalidées. Le statut de chaque règle est dans le [README de la bibliothèque](rules/README.md).
 
 | Série | Dossier | Règles | Techniques MITRE |
 |-------|---------|--------|-----------------|
@@ -64,7 +64,7 @@
 | L : Linux auditd | [rules/linux/](rules/linux/) | L1→L2 | Brute force SSH, sudo |
 | M : Microsoft 365/Entra ID | [rules/microsoft-365/](rules/microsoft-365/) | Brute Force, Password Spray, Impossible Travel, Mailbox Activity, M2, M6→M8, M10, M12, M14 | Force brute, pays inhabituel, vol de session, consentement OAuth, audit, étiquetage Purview, accès conditionnel |
 | A : Azure Activity Log | [rules/azure/](rules/azure/) | A1→A11 (non revalidées) | Attribution de rôle, Key Vault, verrous de ressources, destruction bloquée |
-| Suricata et SOAR | [rules/suricata/](rules/suricata/), [rules/soar/](rules/soar/), [rules/opnsense/](rules/opnsense/) | Clones 875, 876, 525 et 530, déclencheurs des flows 5001 et 5002, connexions sortantes, SOC Watchdog, Q-Feeds | Attaques entrantes, scans, tunnels, poste interne vers une adresse signalée, service de sécurité arrêté |
+| Suricata et SOAR | [rules/suricata/](rules/suricata/), [rules/soar/](rules/soar/), [rules/opnsense/](rules/opnsense/) | Clones 875, 876, 525 et 530, déclencheurs des flows 5001 et 5002, connexions sortantes, SOC Watchdog, SOAR en échec, Q-Feeds | Attaques entrantes, scans, tunnels, poste interne vers une adresse signalée, service de sécurité arrêté |
 | Supervision | [rules/pipeline/](rules/pipeline/) | Heartbeat | Supervision du pipeline SOC |
 
 → [README détaillé de la bibliothèque](rules/README.md)
@@ -100,7 +100,7 @@
 - **SOC AI** : module natif UTMStack + pipeline n8n custom (Ollama local)
 - **Pipeline IA** : Ollama (Qwen 2.5 14B) et n8n, rapport écrit par le code, conclusion par le modèle, enrichissement AbuseIPDB/GreyNoise/OTX/ThreatFox
 - **Sysmon** : v15.21, schéma 4.91, méthode registre ANSSI, collecte WEF → UTMStack
-- **Règles personnalisées** : 56 règles YAML pour v11.3.0 et suivantes, 39 techniques MITRE ATT&CK
+- **Règles personnalisées** : 57 règles YAML pour v11.3.0 et suivantes, 39 techniques MITRE ATT&CK
 
 ---
 

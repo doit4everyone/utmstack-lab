@@ -662,6 +662,51 @@ Tous les agents se déconnectent un instant, puis reviennent. Relancer une fois 
 
 ---
 
+## Surveiller le SOAR lui-même : soar-health.sh
+
+Les pannes du SOAR se ressemblent : tout semble actif, et plus rien n'est banni. [`scripts/soar-health.sh`](https://github.com/doit4everyone/utmstack-lab/blob/main/scripts/soar-health.sh) tourne toutes les 5 minutes sur le serveur UTMStack et en cherche trois :
+
+| Panne | Ce que le script voit | Remise en marche |
+|---|---|---|
+| L'agent n'obéit plus | des exécutions en échec, sans réussite depuis | relancer `UTMStackAgent` |
+| Le backend ne crée plus d'exécutions | au moins 5 alertes en 3 heures, aucune exécution | `utmstack-pre-restart.sh` |
+| Les flows sont restés désactivés | aucun flow actif | les réactiver |
+
+Il ne répare rien et ne modifie rien dans UTMStack. Une panne de plus de 10 minutes produit une alerte High par la règle [« SOAR Flow Execution Failure (lab) »](11-correlations-yaml.html#soar-flow-execution-failure), rappelée toutes les 6 heures. Pour la première panne, il faut un nouvel échec après ce délai : un agent qui s'est rétabli entre-temps ne déclenche rien.
+
+### Installation
+
+Sur le serveur UTMStack, en root, avec le fichier `/root/.os.curl` déjà utilisé à l'étape 6 :
+
+```bash
+curl -fsSL -o /usr/local/bin/soar-health.sh https://raw.githubusercontent.com/doit4everyone/utmstack-lab/main/scripts/soar-health.sh
+chmod 755 /usr/local/bin/soar-health.sh
+nano /usr/local/bin/soar-health.sh   # AGENT_SYSLOG_IP : adresse de l'agent qui reçoit le syslog
+/usr/local/bin/soar-health.sh --etat
+```
+
+`--etat` affiche la situation sans envoyer d'alerte. Sortie du lab le 31 décembre 2026 :
+
+```
+flows=3 echecs_6h=0 executions_3h=6 alertes_3h=6
+OK
+dernier echec : 31.12.2026 13:47:28
+```
+
+Importer ensuite la règle, [vérifier qu'elle est active](11-correlations-yaml.html#après-un-import--vérifier-que-la-règle-est-active) et envoyer le message de test du chapitre 11. Quand l'alerte arrive, planifier le script :
+
+```bash
+echo '*/5 * * * * root /usr/local/bin/soar-health.sh' > /etc/cron.d/soar-health
+```
+
+Le journal `/var/log/soar-health.log` n'est créé qu'à la première panne.
+
+> ℹ️ **« UNAVAILABLE: io exception » n'est pas un ban manqué.** Quand `agent-manager` redémarre, UTMStack passe en `FAILED` des exécutions déjà réussies. Constaté le 31 décembre 2026 : quatre exécutions vues en `EXECUTED` à 14 h étaient en `FAILED` après son remplacement. La référence reste `/var/log/soar_ban.log`, sur OPNsense.
+
+> ⚠️ **Limite.** L'alerte passe par l'agent qui reçoit le syslog. Si cette machine est éteinte, seul le journal local garde la trace de la panne.
+
+---
+
 ## Limitations connues : UTMStack v11 Community Edition
 
 | Limitation | Description | Contournement |

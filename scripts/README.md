@@ -24,6 +24,7 @@ Ces scripts lisent les identifiants OpenSearch dans `/root/.os.curl` (`chmod 600
 | Script | Planification | Rôle | Chapitre |
 |---|---|---|---|
 | [`utmstack-close-alerts.sh`](utmstack-close-alerts.sh) | toutes les 5 minutes | Ferme les alertes traitées par un flow SOAR | [05](../docs/05-soar.md) |
+| [`soar-health.sh`](soar-health.sh) | toutes les 5 minutes | Signale un SOAR qui ne réagit plus | [05](../docs/05-soar.md#surveiller-le-soar-lui-même--soar-healthsh) |
 | [`utmstack-pre-restart.sh`](utmstack-pre-restart.sh) | à la main | Redémarre le backend sans rejeu du SOAR | [05](../docs/05-soar.md) |
 | [`utmstack-syslog-pipeline.sh`](utmstack-syslog-pipeline.sh) | toutes les 5 minutes | Pipeline CrowdSec et répliques des index | [04](../docs/04-dashboards.md), [01](../docs/01-installation.md) |
 | [`utmstack-soc-stats.py`](utmstack-soc-stats.py) | toutes les heures | Nombre d'adresses distinctes bloquées | [04](../docs/04-dashboards.md) |

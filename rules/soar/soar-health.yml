@@ -1,0 +1,20 @@
+name: SOAR Flow Execution Failure (lab)
+dataTypes:
+  - syslog
+impact:
+  confidentiality: 3
+  integrity: 3
+  availability: 3
+category: Availability
+technique: T1489 - Service Stop
+adversary: origin
+references:
+  - https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html
+description: 'Le SOAR ne réagit plus : les bannissements automatiques ne sont plus appliqués. Le message est émis en syslog par le script soar-health.sh, qui tourne sur la VM UTMStack. Next Steps: 1. Lancer soar-health.sh --etat sur la VM UTMStack. 2. Exécutions en échec avec « agent not found » : redémarrer le service UTMStackAgent sur la machine qui exécute les flows, même s''il est affiché en cours d''exécution. 3. Alertes sans aucune exécution : lancer utmstack-pre-restart.sh. 4. Aucun flow actif : réactiver les flows. 5. Tester depuis la console SOAR avec une adresse de documentation (192.0.2.10), puis retirer la décision.'
+where: |-
+  contains("raw", "SOAR-HEALTH FAILURE")
+afterEvents: []
+groupBy:
+  - '@timestamp'
+deduplicateBy:
+  - '@timestamp'

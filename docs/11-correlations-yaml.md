@@ -38,7 +38,7 @@ lang: fr
 - [Série L : Linux auditd](#série-l--linux-auditd) : L1 · L2
 - [Série M : Microsoft 365 et Entra ID](#série-m--microsoft-365-et-entra-id) : Brute Force · Password Spray · Impossible Travel · Mailbox Activity · DLP · MDE · Token Protection · M5 · M6 · M7 · M10 · M2 · M8 · M11 · M12 · M13 · M14 · M-new-1 · M-new-2
 - [Série A : Azure Activity Log](#série-a--azure-activity-log) : A1 · A2 · A3 · A4a · A4b · A5 · A6 · A7 · A8 · A9 · A10 · A11
-- [Règles du SOAR](#règles-du-soar) : anomalie Suricata, attaque entrante, connexion sortante, SOC Watchdog
+- [Règles du SOAR](#règles-du-soar) : anomalie Suricata, attaque entrante, connexion sortante, SOC Watchdog, SOAR en échec
 - [Règle OPNsense : Q-Feeds](#règle-opnsense--q-feeds)
 - [Clones de règles natives](#clones-de-règles-natives) : Suricata Medium (876), High (875), Port Scan (525), Tunneling (530) · PowerShell suspect (1424)
 - [Matrice de couverture MITRE ATT&CK](#matrice-de-couverture-mitre-attck)
@@ -175,7 +175,7 @@ Sans ce redémarrage, la règle apparaît dans la liste des corrélations mais n
 
 ### Après un import : vérifier que la règle est active
 
-Constaté le 27 décembre 2026 en v11.4.11 : une règle importée dans l'interface est arrivée **inactive**. Elle figure dans la liste, sans message, et ne se déclenche jamais. Une règle peut aussi avoir été désactivée par la protection contre les avalanches décrite plus haut. Liste des règles utilisateur inactives, sur le serveur UTMStack :
+Constaté les 27 et 31 décembre 2026 en v11.4.11 : une règle importée dans l'interface est arrivée **inactive**. Elle figure dans la liste, sans message, et ne se déclenche jamais. Une règle peut aussi avoir été désactivée par la protection contre les avalanches décrite plus haut. Liste des règles utilisateur inactives, sur le serveur UTMStack :
 
 ```bash
 PSQL="docker exec -i $(docker ps -qf name=utmstack_postgres) psql -U postgres -d utmstack"
@@ -2653,7 +2653,7 @@ L'alerte contient `event.ModifiedProperties` avec `KeyDescription` (nom et ident
 
 ## Règles du SOAR
 
-Ces quatre règles accompagnent la réponse automatique décrite au [chapitre 05](05-soar.md). Les deux premières déclenchent un bannissement ; les deux autres produisent une alerte à traiter par un humain.
+Ces cinq règles accompagnent la réponse automatique décrite au [chapitre 05](05-soar.md). Les deux premières déclenchent un bannissement ; les trois autres produisent une alerte à traiter par un humain.
 
 | Règle | Déclencheur | Suite |
 |---|---|---|
@@ -2661,6 +2661,7 @@ Ces quatre règles accompagnent la réponse automatique décrite au [chapitre 05
 | Suricata - Inbound Attack Allowed on WAN (lab) | attaque entrante laissée passer par Suricata | flow 5002, ban |
 | SOAR - Outbound Connection to Known Malicious IP (lab) | message `SOAR_OUTBOUND` de `soar_ban.sh` | enquête sur le poste interne |
 | SOC Watchdog - Security Service Down on OPNsense (lab) | message `SOC_WATCHDOG` du chien de garde | intervention sur OPNsense |
+| SOAR Flow Execution Failure (lab) | message `SOAR-HEALTH FAILURE` de `soar-health.sh` | remise en marche du SOAR |
 
 > ℹ️ Le flow 5000 (« Known Malicious IP Detected ») n'a pas de règle ici : cette alerte vient du moteur de réputation d'UTMStack.
 
@@ -2807,6 +2808,39 @@ where: |-
 afterEvents: []
 groupBy: []
 deduplicateBy: []
+```
+
+### SOAR Flow Execution Failure
+
+Alerte quand le SOAR ne réagit plus : exécutions en échec, alertes sans exécution ou flows désactivés. Le script `soar-health.sh` et la panne à son origine sont décrits au [chapitre 05](05-soar.md#surveiller-le-soar-lui-même--soar-healthsh).
+
+✅ **Statut :** validée le 31 décembre 2026 en v11.4.11. Test, en root sur le serveur UTMStack, avec l'adresse de l'agent qui reçoit le syslog :
+
+```bash
+logger -n 10.100.1.16 -P 7014 -T -p local0.crit -t soar-health "SOAR-HEALTH FAILURE - test"
+```
+
+```yaml
+name: SOAR Flow Execution Failure (lab)
+dataTypes:
+  - syslog
+impact:
+  confidentiality: 3
+  integrity: 3
+  availability: 3
+category: Availability
+technique: T1489 - Service Stop
+adversary: origin
+references:
+  - https://doit4everyone.github.io/utmstack-lab/docs/05-soar.html
+description: 'Le SOAR ne réagit plus : les bannissements automatiques ne sont plus appliqués. Le message est émis en syslog par le script soar-health.sh, qui tourne sur la VM UTMStack. Next Steps: 1. Lancer soar-health.sh --etat sur la VM UTMStack. 2. Exécutions en échec avec « agent not found » : redémarrer le service UTMStackAgent sur la machine qui exécute les flows, même s''il est affiché en cours d''exécution. 3. Alertes sans aucune exécution : lancer utmstack-pre-restart.sh. 4. Aucun flow actif : réactiver les flows. 5. Tester depuis la console SOAR avec une adresse de documentation (192.0.2.10), puis retirer la décision.'
+where: |-
+  contains("raw", "SOAR-HEALTH FAILURE")
+afterEvents: []
+groupBy:
+  - '@timestamp'
+deduplicateBy:
+  - '@timestamp'
 ```
 
 ---
@@ -3176,7 +3210,7 @@ Le tableau suivant récapitule les techniques ATT&CK déclarées dans le champ `
 | System Binary Proxy Execution | T1218 | S1 |
 | Data Destruction | T1485 | A2, A9, A11 |
 | Steal Application Access Token | T1528 | M2 |
-| Service Stop | T1489 | Heartbeat du pipeline |
+| Service Stop | T1489 | Heartbeat du pipeline, SOAR en échec |
 | System Shutdown/Reboot | T1529 | A3 |
 | Steal Web Session Cookie | T1539 | Mailbox Activity |
 | Create or Modify System Process Windows Service | T1543.003 | W5a |
