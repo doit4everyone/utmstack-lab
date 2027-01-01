@@ -17,7 +17,9 @@ where: |-
   exists("origin.ip") &&
   !startsWith("origin.ip", "10.") &&
   !startsWith("origin.ip", "192.168.") &&
-  !regexMatch("origin.ip", "^172[.](1[6-9]|2[0-9]|3[01])[.]")
+  !regexMatch("origin.ip", "^172[.](1[6-9]|2[0-9]|3[01])[.]") &&
+  !equals("origin.port", 80) &&
+  !equals("origin.port", 443)
 afterEvents: []
 groupBy: []
 deduplicateBy:

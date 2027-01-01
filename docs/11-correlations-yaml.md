@@ -2673,6 +2673,8 @@ Déclencheur du flow 5001. Le regroupement par adresse d'attaquant produit une s
 
 > ⚠️ **Correction du 25 décembre 2026.** Cette règle et la suivante écartaient toutes les adresses commençant par `172.`, alors que seule la plage 172.16.0.0/12 est privée. Une expression régulière limite désormais l'exclusion à cette plage. Vérifiez ce point dans vos propres règles : `startsWith("origin.ip", "172.")` exclut aussi des hébergeurs publics.
 
+> ⚠️ **Correction du 1er janvier 2027.** La règle bannissait des serveurs légitimes : des caches de Windows Update (agent `Microsoft-Delivery-Optimization`) et des adresses d'Akamai. Suricata signale aussi les anomalies dans la **réponse** d'un serveur web à une machine interne. Dans les 40 lignes les plus fréquentes du relevé, 286 anomalies sur 303 venaient du port 80. La règle ignore désormais les ports source 80 et 443. Contrepartie : un attaquant qui utiliserait l'un de ces ports comme source échapperait à ce flow.
+
 ✅ **Statut :** en service, bannissements réels par le flow 5001.
 
 ```yaml
@@ -2695,7 +2697,9 @@ where: |-
   exists("origin.ip") &&
   !startsWith("origin.ip", "10.") &&
   !startsWith("origin.ip", "192.168.") &&
-  !regexMatch("origin.ip", "^172[.](1[6-9]|2[0-9]|3[01])[.]")
+  !regexMatch("origin.ip", "^172[.](1[6-9]|2[0-9]|3[01])[.]") &&
+  !equals("origin.port", 80) &&
+  !equals("origin.port", 443)
 afterEvents: []
 groupBy: []
 deduplicateBy:
